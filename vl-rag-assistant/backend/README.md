@@ -36,6 +36,16 @@ embeddings. The API checks the indexes before permitting edits in strict mode.
 - **Add webpage** indexes one public Vancouver Laser URL. To refresh existing
   pages, select their rows and click **Update webpages**. A row tied to a
   WordPress record refreshes that record, even if another page uses the same URL.
+  The homepage is the exception: it re-reads the public URL to discover the
+  currently assigned front page, so switching away from a campaign replaces
+  that source with the current homepage rather than fetching the old campaign
+  record. If the current homepage is already indexed, the update keeps the
+  selected row and merges the duplicate homepage sources, including a record
+  with the same WordPress ID saved under an older URL such as `/home-2/`; other pages are
+  unchanged. A successful update changes its title and **Last updated** time;
+  failures appear above the library and leave the previous knowledge intact.
+  After replacing expired campaign content, verify answers in a new chat so
+  earlier conversation messages do not reintroduce the old offers.
 - **Upload file** accepts PDF with selectable text, DOCX, UTF-8 TXT, or Markdown
   (up to 10 MB). Use **Replace** to update an existing file's knowledge under
   the same record. Only upload material suitable for the public assistant. The

@@ -89,6 +89,7 @@
   <main class="wrap">
     <h1>Knowledge library</h1>
     <p>Manage the webpages and files used by the website assistant.</p>
+    <p id="feedback" role="status" aria-live="polite"></p>
 
     <form id="login" class="panel">
       <label for="token">Administrator access token</label>
@@ -134,8 +135,6 @@
         <p id="empty" hidden>No sources to display.</p>
       </section>
     </div>
-
-    <p id="feedback" role="status" aria-live="polite"></p>
 
     <dialog id="replace-dialog" class="panel" aria-labelledby="replace-title">
       <form id="replace-file">
@@ -422,7 +421,7 @@
     });
     byId("refresh").addEventListener("click", () => {
       const items = currentSelection().filter((item) => item.kind === "page" && !item.cleanup_pending);
-      if (items.length && confirm("Read and re-index " + items.length + " selected webpages?")) {
+      if (items.length) {
         work("Updating selected webpages…", () => batch(items, "refresh"));
       }
     });

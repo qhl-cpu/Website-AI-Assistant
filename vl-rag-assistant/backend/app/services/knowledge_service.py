@@ -40,6 +40,7 @@ def catalog(client) -> tuple[dict, dict]:
     records = {}
     point_ids = defaultdict(list)
     legacy = {}
+    legacy_counts = defaultdict(int)
     # The admin list already reads the full catalog. Keep this read available
     # on strict collections before their search indexes have been initialized.
     for point in scroll_points(client, None, PAGE_FIELDS + RECORD_FIELDS):
@@ -54,6 +55,7 @@ def catalog(client) -> tuple[dict, dict]:
         key = source_id(payload)
         point_ids[key].append(point.id)
         if not payload.get(SOURCE):
+            legacy_counts[key] += 1
             legacy[key] = {
                 **payload,
                 "kind": "page" if payload.get("status") == "publish" else "file",
@@ -62,7 +64,7 @@ def catalog(client) -> tuple[dict, dict]:
 
     for key, entry in legacy.items():
         if key not in records:
-            records[key] = {**entry, "chunk_count": len(point_ids[key])}
+            records[key] = {**entry, "chunk_count": legacy_counts[key]}
     return records, point_ids
 
 
@@ -104,15 +106,22 @@ def embed(chunks: list[dict]) -> list[list[float]]:
     return vectors
 
 
-def write_record(client, key: str, record: dict) -> None:
+def write_record(client, key: str, record: dict, retired_records: dict | None = None) -> None:
     # A single record switches which complete revision chat can retrieve.
+    # Publish homepage replacements and retire duplicates in the same write,
+    # before attempting to delete any of their old chunks.
+    records = {
+        retired_key: {**previous, REVISION: None, "chunk_count": 0}
+        for retired_key, previous in (retired_records or {}).items()
+    }
+    records[key] = record
     client.upsert(
         collection_name=QDRANT_COLLECTION_NAME,
         points=[models.PointStruct(
-            id=key,
+            id=record_key,
             vector=[0.0] * DIMENSIONS,
-            payload={**record, RECORD: True},
-        )],
+            payload={**payload, RECORD: True},
+        ) for record_key, payload in records.items()],
         wait=True,
         ordering=models.WriteOrdering.STRONG,
     )
@@ -136,7 +145,10 @@ def cleanup(client, ids: list, key: str) -> str | None:
     return None
 
 
-def replace_source(client, key: str, previous: dict, old_ids: list, document: dict) -> str | None:
+def replace_source(
+    client, key: str, previous: dict, old_ids: list, document: dict,
+    retired_records: dict | None = None,
+) -> str | None:
     document["doc_id"] = document.get("doc_id") or previous.get("doc_id") or key
     chunks = prepare_chunks(document)
     vectors = embed(chunks)
@@ -170,7 +182,7 @@ def replace_source(client, key: str, previous: dict, old_ids: list, document: di
         REVISION: revision,
     }
     # On an ambiguous write timeout, keep both revisions. The record decides which is live.
-    write_record(client, key, record)
+    write_record(client, key, record, retired_records)
     return cleanup(client, old_ids, key)
 
 
@@ -207,11 +219,35 @@ def update_page(client, key: str, records: dict, point_ids: dict) -> str | None:
     if not is_live(previous) or previous["kind"] != "page":
         raise ContentError("This webpage is no longer in the knowledge base.")
     document = read_page(previous.get("url") or "", wp_id=previous.get("wp_id"), post_type=previous.get("post_type"))
+    retired_records = {}
+    if page_key(previous["url"]) == page_key(document["url"]) == "/":
+        # The public homepage can move between WordPress records. Its old
+        # campaign and current page may both exist in a legacy bulk import.
+        # Keep the selected source ID and consolidate only homepage entries.
+        for other_key, record in records.items():
+            if other_key == key or record.get("kind") != "page" or not is_live(record):
+                continue
+            # A bulk import may retain the front page's former /home-2/ URL.
+            # The published homepage's WordPress ID confirms it is the same
+            # page even though that saved URL no longer matches the homepage.
+            if document.get("wp_id") and record.get("wp_id") == document["wp_id"]:
+                retired_records[other_key] = record
+                continue
+            try:
+                if page_key(record.get("url") or "") == "/":
+                    retired_records[other_key] = record
+            except ContentError:
+                continue
     # A previously indexed HTML page can later expose its WordPress ID. Keep the
     # existing source identity unless the WordPress record is already indexed.
-    if document.get("wp_id") and source_id(document) != key and source_id(document) in records:
-        raise ContentError("This URL now points to another indexed page. Select that page to update it.")
-    return replace_source(client, key, previous, point_ids[key], document)
+    if document.get("wp_id"):
+        target = source_id(document)
+        if target != key and is_live(records.get(target)) and target not in retired_records:
+            raise ContentError("This URL now points to another indexed page. Select that page to update it.")
+    old_ids = list(point_ids[key])
+    for other_key in retired_records:
+        old_ids.extend(point_ids[other_key])
+    return replace_source(client, key, previous, old_ids, document, retired_records)
 
 
 def upload_file(client, filename: str, data: bytes, key: str | None) -> str | None:

@@ -11,7 +11,7 @@ from pypdf import PdfWriter
 from qdrant_client import QdrantClient, models
 
 from app.admin import knowledge as admin
-from app.knowledge import index
+from app.knowledge import index, managed_content
 from app.knowledge.managed_content import ContentError, download, read_file
 from app.main import app
 from app.services import knowledge_service as service, vector_store
@@ -53,9 +53,9 @@ class KnowledgeAdminTests(unittest.TestCase):
             SimpleNamespace(index=index, embedding=self.vector) for index, _ in enumerate(input)
         ])
 
-    def seed_page(self, wp_id, url, title, count=1):
+    def seed_page(self, wp_id, url, title, count=1, doc_id=None):
         payload = {
-            "wp_id": wp_id, "doc_id": f"pages-{wp_id}", "title": title, "url": url,
+            "wp_id": wp_id, "doc_id": doc_id or f"pages-{wp_id}", "title": title, "url": url,
             "status": "publish", "post_type": "pages", "source": "wordpress_rest_api",
             "section_type": "overview", "text": f"Original text for {title}.",
         }
@@ -109,6 +109,197 @@ class KnowledgeAdminTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         fetch.assert_called_once_with(self.url)
         self.assertEqual({entry["wp_id"] for entry in self.retrieve()}, {100, 101, 102})
+
+    def test_homepage_switch_replaces_expired_campaign_and_updates_timestamp(self):
+        homepage = "https://www.vancouverlaser.com/"
+        key = self.seed_page(43468, homepage, "11-11 Event", count=2, doc_id="pages-11-11-event")
+        path = f"/admin/knowledge/sources/{key}/refresh"
+        visited = []
+
+        def website(request):
+            visited.append(request.url.path)
+            if request.url.path == "/":
+                return httpx.Response(200, headers={"Content-Type": "text/html"}, text=(
+                    '<link rel="alternate" type="application/json" '
+                    'href="https://www.vancouverlaser.com/wp-json/wp/v2/pages/32481">'
+                ))
+            if request.url.path == "/wp-json/wp/v2/pages/32481":
+                return httpx.Response(200, json={
+                    "id": 32481, "status": "publish", "slug": "home", "link": homepage,
+                    "title": {"rendered": "Home"},
+                    "content": {"rendered": "<p>Explore our clinic and our current skin care treatments today.</p>"},
+                })
+            # The previously selected campaign is no longer publicly readable.
+            return httpx.Response(401)
+
+        http_client = httpx.Client
+        with patch.object(managed_content.httpx, "Client", side_effect=lambda **kwargs: http_client(
+            transport=httpx.MockTransport(website), **kwargs,
+        )):
+            for _ in range(2):
+                before = next(row for row in self.get_sources() if row["id"] == key)
+                response = self.http.post(path)
+                self.assertEqual(response.status_code, 200, response.text)
+                after = next(row for row in self.get_sources() if row["id"] == key)
+                self.assertEqual(after["title"], "Home")
+                self.assertTrue(after["updated_at"])
+                self.assertNotEqual(after["updated_at"], before["updated_at"])
+                self.assertEqual(after["chunk_count"], 1)
+
+        self.assertEqual(visited, ["/", "/wp-json/wp/v2/pages/32481"] * 2)
+        retrieved = [chunk for chunk in self.retrieve() if chunk["url"] == homepage]
+        self.assertEqual([chunk["wp_id"] for chunk in retrieved], [32481])
+        self.assertFalse(any(vector_store.is_eleven_eleven_campaign(chunk) for chunk in retrieved))
+        points, _ = self.store.scroll("knowledge-test", limit=100)
+        self.assertFalse(any((point.payload or {}).get("wp_id") == 43468 for point in points))
+
+    def test_homepage_html_fallback_does_not_inherit_campaign_identity(self):
+        homepage = "https://www.vancouverlaser.com/"
+        key = self.seed_page(43468, homepage, "11-11 Event", doc_id="pages-11-11-event")
+        http_client = httpx.Client
+        with patch.object(managed_content.httpx, "Client", side_effect=lambda **kwargs: http_client(
+            transport=httpx.MockTransport(lambda request: httpx.Response(
+                200, headers={"Content-Type": "text/html"}, text=(
+                    "<main><h1>Home</h1><p>Explore our clinic and our current skin care treatments today.</p></main>"
+                ),
+            )), **kwargs,
+        )):
+            response = self.http.post(f"/admin/knowledge/sources/{key}/refresh")
+        self.assertEqual(response.status_code, 200, response.text)
+        [homepage_chunk] = [chunk for chunk in self.retrieve() if chunk["url"] == homepage]
+        self.assertEqual(homepage_chunk["title"], "Home")
+        self.assertFalse(vector_store.is_eleven_eleven_campaign(homepage_chunk))
+
+    def test_homepage_switch_merges_already_indexed_homepage_and_can_refresh_again(self):
+        homepage = "https://www.vancouverlaser.com/"
+        key = self.seed_page(43468, homepage, "11-11 Event", count=2, doc_id="pages-11-11-event")
+        duplicate = self.seed_page(32481, "https://vancouverlaser.com", "Home", count=2)
+        document = {**self.page_document(32481), "url": homepage, "title": "Home"}
+        with patch.object(service, "read_page", return_value=document):
+            for _ in range(2):
+                response = self.http.post(f"/admin/knowledge/sources/{key}/refresh")
+                self.assertEqual(response.status_code, 200, response.text)
+
+        rows = self.get_sources()
+        self.assertEqual({row["id"] for row in rows}, {self.page_id, self.other_id, key})
+        updated = next(row for row in rows if row["id"] == key)
+        self.assertEqual(updated["title"], "Home")
+        self.assertTrue(updated["updated_at"])
+        self.assertEqual(updated["chunk_count"], 1)
+        self.assertCountEqual([chunk["wp_id"] for chunk in self.retrieve()], [100, 100, 101, 32481])
+        records, _ = service.catalog(self.store)
+        self.assertFalse(service.is_live(records[duplicate]))
+        points, _ = self.store.scroll("knowledge-test", limit=100)
+        self.assertFalse(any(
+            (point.payload or {}).get("wp_id") == 43468 and not (point.payload or {}).get(index.RECORD)
+            for point in points
+        ))
+
+    def test_refreshing_current_homepage_also_retires_old_campaign(self):
+        homepage = "https://www.vancouverlaser.com/"
+        campaign = self.seed_page(43468, homepage, "11-11 Event", doc_id="pages-11-11-event")
+        key = self.seed_page(32481, homepage, "Original home")
+        document = {**self.page_document(32481), "url": homepage, "title": "Home"}
+        # Cover a duplicate that already has a managed revision, not just legacy chunks.
+        with patch.object(service, "read_page", return_value=document):
+            self.assertEqual(self.http.post(f"/admin/knowledge/sources/{key}/refresh").status_code, 200)
+        self.assertNotIn(campaign, {row["id"] for row in self.get_sources()})
+        # Simulate a subsequent legacy import reintroducing the former campaign.
+        self.store.delete("knowledge-test", models.PointIdsList(points=[campaign]))
+        campaign = self.seed_page(43468, homepage, "11-11 Event", doc_id="pages-11-11-event")
+        with patch.object(service, "read_page", return_value=document):
+            response = self.http.post(f"/admin/knowledge/sources/{campaign}/refresh")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn(key, {row["id"] for row in self.get_sources()})
+        self.assertEqual([chunk["title"] for chunk in self.retrieve() if chunk["url"] == homepage], ["Home"])
+
+    def test_homepage_merge_failure_keeps_both_original_sources(self):
+        homepage = "https://www.vancouverlaser.com/"
+        key = self.seed_page(43468, homepage, "11-11 Event", doc_id="pages-11-11-event")
+        self.seed_page(32481, homepage, "Original home")
+        before = self.get_sources()
+        document = {**self.page_document(32481), "url": homepage, "title": "Home"}
+        with (
+            patch.object(service, "read_page", return_value=document),
+            patch.object(service, "write_record", side_effect=RuntimeError("write failed")),
+            self.assertLogs("app.admin.knowledge", level="ERROR"),
+        ):
+            response = self.http.post(f"/admin/knowledge/sources/{key}/refresh")
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(self.get_sources(), before)
+        self.assertCountEqual([chunk["title"] for chunk in self.retrieve()], [
+            "Original page", "Original page", "Another page sharing a URL", "11-11 Event", "Original home",
+        ])
+
+    def test_homepage_merge_cleanup_failure_hides_obsolete_chunks(self):
+        homepage = "https://www.vancouverlaser.com/"
+        key = self.seed_page(43468, homepage, "11-11 Event", doc_id="pages-11-11-event")
+        duplicate = self.seed_page(32481, homepage, "Original home")
+        document = {**self.page_document(32481), "url": homepage, "title": "Home"}
+        with (
+            patch.object(service, "read_page", return_value=document),
+            patch.object(self.store, "delete", side_effect=RuntimeError("cleanup unavailable")),
+            self.assertLogs("app.services.knowledge_service", level="ERROR"),
+        ):
+            response = self.http.post(f"/admin/knowledge/sources/{key}/refresh")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn("hidden from chat", response.json()["warning"])
+        self.assertEqual([chunk["title"] for chunk in self.retrieve() if chunk["url"] == homepage], ["Home"])
+        self.assertEqual([chunk["title"] for chunk in vector_store.iter_published_page_chunks()
+                          if chunk["url"] == homepage], ["Home"])
+        pending = next(row for row in self.get_sources() if row["id"] == duplicate)
+        self.assertTrue(pending["cleanup_pending"])
+
+    def test_non_homepage_collision_still_requires_selecting_the_other_page(self):
+        before = self.get_sources()
+        with patch.object(service, "read_page", return_value=self.page_document(101)):
+            response = self.http.post(f"/admin/knowledge/sources/{self.page_id}/refresh")
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("another indexed page", response.json()["detail"])
+        self.assertEqual(self.get_sources(), before)
+        self.embedding_api.assert_not_called()
+
+    def test_homepage_switch_merges_same_wordpress_record_with_its_old_url(self):
+        homepage = "https://www.vancouverlaser.com/"
+        key = self.seed_page(43468, homepage, "11-11 Event", doc_id="pages-11-11-event")
+        duplicate = self.seed_page(32481, "https://www.vancouverlaser.com/home-2/", "Home", doc_id="pages-home-2")
+        document = {**self.page_document(32481), "url": homepage, "title": "Home", "doc_id": "pages-home-2"}
+        with patch.object(service, "read_page", return_value=document):
+            for _ in range(2):
+                response = self.http.post(f"/admin/knowledge/sources/{key}/refresh")
+                self.assertEqual(response.status_code, 200, response.text)
+        rows = self.get_sources()
+        self.assertNotIn(duplicate, {row["id"] for row in rows})
+        self.assertEqual({row["id"] for row in rows}, {self.page_id, self.other_id, key})
+        current = next(row for row in rows if row["id"] == key)
+        self.assertEqual(current["title"], "Home")
+        self.assertEqual(current["url"], homepage)
+        self.assertTrue(current["updated_at"])
+        self.assertCountEqual([chunk["wp_id"] for chunk in self.retrieve()], [100, 100, 101, 32481])
+
+    def test_homepage_switch_hides_old_campaign_even_if_cleanup_fails(self):
+        homepage = "https://www.vancouverlaser.com/"
+        key = self.seed_page(43468, homepage, "11-11 Event", doc_id="pages-11-11-event")
+        document = {**self.page_document(32481), "url": homepage, "title": "Home", "doc_id": "pages-home"}
+        with (
+            patch.object(service, "read_page", return_value=document),
+            patch.object(self.store, "delete", side_effect=RuntimeError("cleanup unavailable")),
+            self.assertLogs("app.services.knowledge_service", level="ERROR"),
+        ):
+            response = self.http.post(f"/admin/knowledge/sources/{key}/refresh")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn("hidden from chat", response.json()["warning"])
+        self.assertFalse(any(vector_store.is_eleven_eleven_campaign(chunk) for chunk in self.retrieve()))
+        self.assertFalse(any(chunk["title"] == "11-11 Event" for chunk in vector_store.iter_published_page_chunks()))
+
+    def test_failed_refresh_reports_error_without_changing_timestamp(self):
+        before = next(row for row in self.get_sources() if row["id"] == self.page_id)
+        with patch.object(service, "read_page", side_effect=ContentError("Could not read this public webpage.")):
+            response = self.http.post(f"/admin/knowledge/sources/{self.page_id}/refresh")
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("Could not read", response.json()["detail"])
+        self.assertEqual(next(row for row in self.get_sources() if row["id"] == self.page_id), before)
+        self.embedding_api.assert_not_called()
 
     def test_failed_publication_leaves_previous_chunks_visible(self):
         with (

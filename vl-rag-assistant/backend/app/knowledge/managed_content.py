@@ -100,7 +100,10 @@ def read_page(url: str, *, wp_id: int | None = None, post_type: str | None = Non
     url = page_url(url)
     try:
         with httpx.Client(timeout=15, trust_env=False) as client:
-            if wp_id and post_type in WORDPRESS_TYPES:
+            # WordPress can switch the front page to a different page record.
+            # Re-discover the homepage from its public URL instead of reading
+            # an expired campaign's saved ID (which may now be private).
+            if page_key(url) != "/" and wp_id and post_type in WORDPRESS_TYPES:
                 return read_wordpress(client, url, post_type, wp_id)
 
             body, final_url = download(client, url)
@@ -123,7 +126,7 @@ def read_page(url: str, *, wp_id: int | None = None, post_type: str | None = Non
             heading = main.find("h1") or soup.title
             return {
                 "wp_id": None,
-                "doc_id": None,
+                "doc_id": "pages-home" if page_key(final_url) == "/" else None,
                 "title": heading.get_text(" ", strip=True) if heading else final_url,
                 "url": final_url,
                 "status": "publish",
