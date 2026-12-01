@@ -57,7 +57,10 @@ class RateLimiterTests(unittest.TestCase):
             ip_rules=(),
         )
 
-        with patch("app.main.chat_rate_limiter", limiter):
+        with (
+            patch("app.main.chat_rate_limiter", limiter),
+            patch("app.main.current_knowledge_version", return_value="current-version"),
+        ):
             client = TestClient(app)
             payload = {
                 "message": "What treatments do you offer?",

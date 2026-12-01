@@ -315,9 +315,13 @@ class KnowledgeAdminTests(unittest.TestCase):
         self.assertNotIn("Updated page", [chunk["title"] for chunk in vector_store.iter_published_page_chunks()])
 
     def test_upload_replace_and_remove_use_the_same_record(self):
+        initial_version = index.knowledge_version(self.store)
         headers = {"X-Knowledge-Filename": "policy.txt", "X-Knowledge-Public": "yes"}
         response = self.http.post("/admin/knowledge/files", headers=headers, content=b"Original file")
         self.assertEqual(response.status_code, 200, response.text)
+        uploaded_version = index.knowledge_version(self.store)
+        self.assertNotEqual(initial_version, uploaded_version)
+        self.assertEqual(uploaded_version, index.knowledge_version(self.store))
         [original] = [row for row in self.get_sources() if row["kind"] == "file"]
         path = f"/admin/knowledge/files?key={original['id']}"
         headers["X-Knowledge-Filename"] = "new-policy.md"
@@ -326,10 +330,27 @@ class KnowledgeAdminTests(unittest.TestCase):
         [replacement] = [row for row in self.get_sources() if row["kind"] == "file"]
         self.assertEqual(replacement["id"], original["id"])
         self.assertEqual(replacement["title"], "new-policy.md")
+        replaced_version = index.knowledge_version(self.store)
+        self.assertNotEqual(uploaded_version, replaced_version)
         self.assertEqual([chunk["text"] for chunk in self.retrieve() if chunk["status"] == "manual"], ["Updated file"])
         self.assertEqual(self.http.delete(f"/admin/knowledge/sources/{original['id']}").status_code, 200)
         self.assertFalse([chunk for chunk in self.retrieve() if chunk["status"] == "manual"])
+        self.assertNotEqual(replaced_version, index.knowledge_version(self.store))
         self.assertEqual(self.embedding_api.call_count, 2)
+
+    def test_failed_publication_does_not_invalidate_conversation_knowledge(self):
+        before = index.knowledge_version(self.store)
+        with (
+            patch.object(service, "write_record", side_effect=RuntimeError("write failed")),
+            self.assertLogs("app.admin.knowledge", level="ERROR"),
+        ):
+            response = self.http.post(
+                "/admin/knowledge/files",
+                headers={"X-Knowledge-Filename": "demo.txt", "X-Knowledge-Public": "yes"},
+                content=b"Unpublished facts",
+            )
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(before, index.knowledge_version(self.store))
 
     def test_admin_and_upload_require_explicit_access(self):
         with TestClient(app) as anonymous:

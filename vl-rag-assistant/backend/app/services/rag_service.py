@@ -7,6 +7,7 @@ from app.core.config import (
     CHAT_MODEL,
     EMBEDDING_MODEL,
     MAX_CONTEXT_CHARS_PER_CHUNK,
+    INTERNAL_QDRANT_COLLECTION_NAME,
     TOP_K,
 )
 from app.knowledge.clinic_policies import BOOKING_POLICY
@@ -67,6 +68,21 @@ def search_chunks(query: str, top_k: int = TOP_K) -> list[dict]:
     )
 
 
+def search_internal_chunks(query: str, top_k: int = TOP_K) -> list[dict]:
+    """Read both collections with one embedding; never write to the public one."""
+    embedding = create_query_embedding(query)
+    public = search_qdrant(embedding, top_k=top_k)
+    internal = search_qdrant(
+        embedding, top_k=top_k, collection_name=INTERNAL_QDRANT_COLLECTION_NAME,
+    )
+    # Retain hits from each library so public pages cannot crowd out staff files.
+    return sorted([
+        {**hit, "chunk": {**hit["chunk"], "knowledge_scope": scope}}
+        for scope, hits in (("public", public), ("internal", internal))
+        for hit in hits
+    ], key=lambda hit: hit["score"], reverse=True)
+
+
 def build_context(results: list[dict]) -> tuple[str, list[dict]]:
     """
     Build the context string that will be sent to the chat model.
@@ -89,13 +105,15 @@ def build_context(results: list[dict]) -> tuple[str, list[dict]]:
         text = (chunk.get("text") or "").strip()
 
         source_key = url or chunk_id or f"result-{index}"
+        if chunk.get("knowledge_scope"):
+            source_key = (chunk["knowledge_scope"], url or chunk.get("doc_id") or source_key)
         source_id = source_ids_by_key.get(source_key)
 
         if source_id is None:
             source_id = f"S{len(source_ids_by_key) + 1}"
             source_ids_by_key[source_key] = source_id
 
-            if url:
+            if url or chunk.get("knowledge_scope") == "internal":
                 sources.append(
                     {
                         "source_id": source_id,
@@ -122,7 +140,8 @@ def build_context(results: list[dict]) -> tuple[str, list[dict]]:
             f"Page Type: {page_type}\n"
             f"Section Type: {section_type}\n"
             f"Similarity Score: {score:.4f}\n"
-            f"Content:\n{text}"
+            + (f"Knowledge scope: {chunk['knowledge_scope']}\n" if chunk.get("knowledge_scope") else "")
+            + f"Content:\n{text}"
         )
 
         context_parts.append(context_part)
@@ -226,6 +245,7 @@ def generate_answer(
     question: str,
     context: str,
     history: list[dict] | None = None,
+    *, internal: bool = False,
 ) -> str:
     """
     Generate an answer grounded in clinic policies, product facts, and website context.
@@ -265,6 +285,17 @@ Clinic-provided product facts:
 Product recommendation rules:
 {RECOVERY_KIT_GUIDANCE}
 """.strip()
+
+    if internal:
+        system_prompt += (
+            "\nThis is the authenticated internal employee assistant. Help staff with "
+            "clinic operations and internal procedures using the provided public and "
+            "internal knowledge. Internal documents may contain staff-only facts. "
+            "For staff procedures, prefer explicitly applicable internal guidance over "
+            "general public copy. If sources conflict or do not establish which rule "
+            "applies, explain the conflict instead of inventing a policy. Keep clinical "
+            "safety and the authoritative clinic policies above. Answer in the user's language."
+        )
 
     user_prompt = f"""
 User question:
@@ -307,6 +338,7 @@ Answer the user's question using the authoritative clinic policies, clinic-provi
 def answer_question(
     question: str,
     history: list[dict] | None = None,
+    *, internal: bool = False,
 ) -> dict:
     """Generate a grounded answer with supporting sources and inline links.
 
@@ -334,9 +366,10 @@ def answer_question(
     except Exception:
         logger.exception("Could not contextualize retrieval query")
         retrieval_query = build_retrieval_query(question, history)
-    results = search_chunks(retrieval_query, top_k=TOP_K)
+    results = (search_internal_chunks if internal else search_chunks)(retrieval_query, top_k=TOP_K)
     context, sources = build_context(results)
-    answer = generate_answer(question, context, history)
+    answer = (generate_answer(question, context, history, internal=True) if internal
+              else generate_answer(question, context, history))
 
     # Both UIs render source URLs as links; the simple widget shows only three.
     # Keep the product link visible when the answer actually mentions its URL,

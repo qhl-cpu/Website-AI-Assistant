@@ -1,5 +1,7 @@
 """Qdrant visibility rules shared by chat retrieval and knowledge management."""
 
+import hashlib
+import json
 from collections.abc import Iterator
 
 from qdrant_client import models
@@ -40,8 +42,8 @@ def payload_index_gaps(info: models.CollectionInfo) -> tuple[dict, dict]:
     return missing, mismatched
 
 
-def require_knowledge_indexes(client) -> None:
-    info = client.get_collection(QDRANT_COLLECTION_NAME)
+def require_knowledge_indexes(client, *, collection_name: str | None = None) -> None:
+    info = client.get_collection(collection_name or QDRANT_COLLECTION_NAME)
     strict = info.config.strict_mode_config
     if not (strict and strict.enabled and strict.unindexed_filtering_retrieve is False):
         return
@@ -55,11 +57,13 @@ def matches(key, value) -> models.FieldCondition:
     return models.FieldCondition(key=key, match=models.MatchValue(value=value))
 
 
-def scroll_points(client, condition: models.Filter | None, fields: list[str]) -> Iterator:
+def scroll_points(
+    client, condition: models.Filter | None, fields: list[str], *, collection_name: str | None = None,
+) -> Iterator:
     offset = None
     while True:
         points, offset = client.scroll(
-            collection_name=QDRANT_COLLECTION_NAME,
+            collection_name=collection_name or QDRANT_COLLECTION_NAME,
             scroll_filter=condition,
             limit=256,
             offset=offset,
@@ -71,12 +75,13 @@ def scroll_points(client, condition: models.Filter | None, fields: list[str]) ->
             return
 
 
-def visibility_filter(client) -> models.Filter:
+def visibility_filter(client, *, collection_name: str | None = None) -> models.Filter:
     """Show committed revisions and legacy points that were never replaced."""
     records = scroll_points(
         client,
         models.Filter(must=[matches(RECORD, True)]),
         [REVISION, "wp_id", "legacy_doc_id"],
+        collection_name=collection_name,
     )
     revisions = []
     wp_ids = set()
@@ -105,3 +110,23 @@ def visibility_filter(client) -> models.Filter:
     if revisions:
         allowed.append(models.FieldCondition(key=REVISION, match=models.MatchAny(any=revisions)))
     return models.Filter(should=allowed)
+
+
+def knowledge_version(client, *, collection_name: str | None = None) -> str:
+    """Fingerprint committed sources, including removals, without caching.
+
+    Pending chunks and failed publications do not change this version. Source
+    records live in Qdrant, so restarts and different API processes agree.
+    """
+    records = scroll_points(
+        client,
+        models.Filter(must=[matches(RECORD, True)]),
+        [REVISION],
+        collection_name=collection_name,
+    )
+    revisions = sorted(
+        (str(point.id), (point.payload or {}).get(REVISION) or "")
+        for point in records
+    )
+    data = json.dumps([collection_name or QDRANT_COLLECTION_NAME, revisions], separators=(",", ":"))
+    return hashlib.sha256(data.encode("utf-8")).hexdigest()

@@ -36,6 +36,9 @@ class ChatRequest(BaseModel):
     # Optional ID for tracking one conversation session.
     session_id: Optional[str] = Field(default=None, max_length=128)
 
+    # Knowledge revision used to produce the supplied conversation history.
+    knowledge_version: Optional[str] = Field(default=None, max_length=64)
+
     # Completed turns from this session, oldest first. The current user message
     # stays in `message` and must not be repeated here.
     history: List[ChatMessage] = Field(
@@ -100,6 +103,8 @@ class ChatResponse(BaseModel):
     sources: List[Source]
 
     inline_links: List[InlineLink] = Field(default_factory=list)
+    knowledge_version: Optional[str] = None
+    history_reset: bool = False
 
 
 # Request body for the /search endpoint.

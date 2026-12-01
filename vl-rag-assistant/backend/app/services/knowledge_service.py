@@ -36,14 +36,14 @@ def source_id(payload: dict) -> str:
     return str(uuid5(NAMESPACE_URL, f"vl-rag/{identity}"))
 
 
-def catalog(client) -> tuple[dict, dict]:
+def catalog(client, *, collection_name: str | None = None) -> tuple[dict, dict]:
     records = {}
     point_ids = defaultdict(list)
     legacy = {}
     legacy_counts = defaultdict(int)
     # The admin list already reads the full catalog. Keep this read available
     # on strict collections before their search indexes have been initialized.
-    for point in scroll_points(client, None, PAGE_FIELDS + RECORD_FIELDS):
+    for point in scroll_points(client, None, PAGE_FIELDS + RECORD_FIELDS, collection_name=collection_name):
         payload = point.payload or {}
         if payload.get(RECORD):
             records[point.id] = payload
@@ -68,8 +68,8 @@ def catalog(client) -> tuple[dict, dict]:
     return records, point_ids
 
 
-def list_sources(client) -> list[dict]:
-    records, point_ids = catalog(client)
+def list_sources(client, *, collection_name: str | None = None) -> list[dict]:
+    records, point_ids = catalog(client, collection_name=collection_name)
     rows = []
     for key, record in records.items():
         removed = record.get(RECORD) and not record.get(REVISION)
@@ -106,7 +106,10 @@ def embed(chunks: list[dict]) -> list[list[float]]:
     return vectors
 
 
-def write_record(client, key: str, record: dict, retired_records: dict | None = None) -> None:
+def write_record(
+    client, key: str, record: dict, retired_records: dict | None = None,
+    *, collection_name: str | None = None,
+) -> None:
     # A single record switches which complete revision chat can retrieve.
     # Publish homepage replacements and retire duplicates in the same write,
     # before attempting to delete any of their old chunks.
@@ -116,7 +119,7 @@ def write_record(client, key: str, record: dict, retired_records: dict | None = 
     }
     records[key] = record
     client.upsert(
-        collection_name=QDRANT_COLLECTION_NAME,
+        collection_name=collection_name or QDRANT_COLLECTION_NAME,
         points=[models.PointStruct(
             id=record_key,
             vector=[0.0] * DIMENSIONS,
@@ -125,16 +128,17 @@ def write_record(client, key: str, record: dict, retired_records: dict | None = 
         wait=True,
         ordering=models.WriteOrdering.STRONG,
     )
-    load_page_link_index.cache_clear()
+    if collection_name is None or collection_name == QDRANT_COLLECTION_NAME:
+        load_page_link_index.cache_clear()
 
 
-def cleanup(client, ids: list, key: str) -> str | None:
+def cleanup(client, ids: list, key: str, *, collection_name: str | None = None) -> str | None:
     if not ids:
         return None
     try:
         for start in range(0, len(ids), 256):
             client.delete(
-                collection_name=QDRANT_COLLECTION_NAME,
+                collection_name=collection_name or QDRANT_COLLECTION_NAME,
                 points_selector=models.PointIdsList(points=ids[start:start + 256]),
                 wait=True,
                 ordering=models.WriteOrdering.STRONG,
@@ -147,7 +151,7 @@ def cleanup(client, ids: list, key: str) -> str | None:
 
 def replace_source(
     client, key: str, previous: dict, old_ids: list, document: dict,
-    retired_records: dict | None = None,
+    retired_records: dict | None = None, *, collection_name: str | None = None,
 ) -> str | None:
     document["doc_id"] = document.get("doc_id") or previous.get("doc_id") or key
     chunks = prepare_chunks(document)
@@ -164,14 +168,14 @@ def replace_source(
     try:
         for start in range(0, len(points), 64):
             client.upsert(
-                collection_name=QDRANT_COLLECTION_NAME,
+                collection_name=collection_name or QDRANT_COLLECTION_NAME,
                 points=points[start:start + 64],
                 wait=True,
                 ordering=models.WriteOrdering.STRONG,
             )
     except Exception:
         # No attempt to activate this revision has been made.
-        cleanup(client, [point.id for point in points], key)
+        cleanup(client, [point.id for point in points], key, collection_name=collection_name)
         raise
     record = {
         **{field: document.get(field) for field in PAGE_FIELDS if field != "status"},
@@ -182,14 +186,14 @@ def replace_source(
         REVISION: revision,
     }
     # On an ambiguous write timeout, keep both revisions. The record decides which is live.
-    write_record(client, key, record, retired_records)
-    return cleanup(client, old_ids, key)
+    write_record(client, key, record, retired_records, collection_name=collection_name)
+    return cleanup(client, old_ids, key, collection_name=collection_name)
 
 
-def add_page(client, url: str) -> str | None:
+def add_page(client, url: str, *, collection_name: str | None = None) -> str | None:
     url = page_url(url)
     document = read_page(url)
-    records, point_ids = catalog(client)
+    records, point_ids = catalog(client, collection_name=collection_name)
     path = page_key(document["url"])
     url_id = str(uuid5(NAMESPACE_URL, f"vl-rag/page/{path}"))
     wp_id = document.get("wp_id")
@@ -207,14 +211,16 @@ def add_page(client, url: str) -> str | None:
                 continue
             if same_page:
                 raise ContentError("This URL is already indexed. Select its webpage in the list to update it.")
-    return replace_source(client, key, records.get(key, {}), point_ids[key], document)
+    return replace_source(client, key, records.get(key, {}), point_ids[key], document, collection_name=collection_name)
 
 
 def is_live(record: dict) -> bool:
     return bool(record and (not record.get(RECORD) or record.get(REVISION)))
 
 
-def update_page(client, key: str, records: dict, point_ids: dict) -> str | None:
+def update_page(
+    client, key: str, records: dict, point_ids: dict, *, collection_name: str | None = None,
+) -> str | None:
     previous = records.get(key, {})
     if not is_live(previous) or previous["kind"] != "page":
         raise ContentError("This webpage is no longer in the knowledge base.")
@@ -247,23 +253,27 @@ def update_page(client, key: str, records: dict, point_ids: dict) -> str | None:
     old_ids = list(point_ids[key])
     for other_key in retired_records:
         old_ids.extend(point_ids[other_key])
-    return replace_source(client, key, previous, old_ids, document, retired_records)
+    return replace_source(client, key, previous, old_ids, document, retired_records, collection_name=collection_name)
 
 
-def upload_file(client, filename: str, data: bytes, key: str | None) -> str | None:
+def upload_file(
+    client, filename: str, data: bytes, key: str | None, *, collection_name: str | None = None,
+) -> str | None:
     document = read_file(filename, data)
     if key is None:
-        return replace_source(client, str(uuid4()), {}, [], document)
-    records, point_ids = catalog(client)
+        return replace_source(client, str(uuid4()), {}, [], document, collection_name=collection_name)
+    records, point_ids = catalog(client, collection_name=collection_name)
     previous = records.get(key, {})
     if not is_live(previous) or previous["kind"] != "file":
         raise ContentError("This file is no longer in the knowledge base.")
-    return replace_source(client, key, previous, point_ids[key], document)
+    return replace_source(client, key, previous, point_ids[key], document, collection_name=collection_name)
 
 
-def remove_source(client, key: str, records: dict, point_ids: dict) -> str | None:
+def remove_source(
+    client, key: str, records: dict, point_ids: dict, *, collection_name: str | None = None,
+) -> str | None:
     previous = records.get(key)
     if not previous:
         raise ContentError("This source is no longer in the knowledge base.")
-    write_record(client, key, {**previous, REVISION: None, "chunk_count": 0})
-    return cleanup(client, point_ids[key], key)
+    write_record(client, key, {**previous, REVISION: None, "chunk_count": 0}, collection_name=collection_name)
+    return cleanup(client, point_ids[key], key, collection_name=collection_name)

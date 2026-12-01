@@ -98,6 +98,11 @@ QDRANT_URL = os.getenv("QDRANT_URL")
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
 QDRANT_COLLECTION_NAME = os.getenv("QDRANT_COLLECTION_NAME")
 
+# Internal access is opt-in. Never fall back to public credentials or storage.
+INTERNAL_QDRANT_COLLECTION_NAME = os.getenv("INTERNAL_QDRANT_COLLECTION_NAME", "").strip()
+INTERNAL_STAFF_TOKEN = os.getenv("INTERNAL_STAFF_TOKEN", "").strip()
+INTERNAL_KNOWLEDGE_ADMIN_TOKEN = os.getenv("INTERNAL_KNOWLEDGE_ADMIN_TOKEN", "").strip()
+
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "text-embedding-3-small")
 CHAT_MODEL = os.getenv("CHAT_MODEL", "gpt-4o-mini")
 

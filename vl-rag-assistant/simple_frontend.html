@@ -381,6 +381,7 @@
     const API_URL = IS_LOCAL_TEST
       ? "http://127.0.0.1:8000/chat"
       : "https://vancouver-laser-api.yellowdesert-40ea49d6.westus2.azurecontainerapps.io/chat";
+    const KNOWLEDGE_VERSION_URL = API_URL.replace(/\/chat$/, "/knowledge/version");
     const REQUEST_TIMEOUT_MS = 45000;
     const SESSION_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
     const MAX_HISTORY_MESSAGES = 60;
@@ -428,11 +429,17 @@
 
       const sessionChanged =
         storedConversation.state.sessionId !== sessionId;
+      const knowledgeChanged =
+        storedConversation.state.knowledgeVersion !== conversationState.knowledgeVersion;
 
       applyConversationState(storedConversation.state);
       scheduleConversationExpiration();
 
-      if (sessionChanged) {
+      if (knowledgeChanged) {
+        messages.innerHTML = "";
+        addMessage("bot", "Hi! How can I help you today?");
+        shouldAnnounceExpiredSession = false;
+      } else if (sessionChanged) {
         shouldAnnounceExpiredSession = true;
         announceExpiredSessionIfNeeded();
       }
@@ -459,12 +466,12 @@
       announceExpiredSessionIfNeeded();
       touchConversation();
 
-      const userMessageElement = addMessage("user", userMessage);
-      input.value = "";
-
       setInputState(false);
 
-      const typingElement = addTypingIndicator();
+      let userMessageElement = null;
+      let typingElement = null;
+      let requestSessionId = null;
+      let requestKnowledgeVersion = null;
       const controller = new AbortController();
       const timeoutId = setTimeout(function () {
         controller.abort();
@@ -472,6 +479,13 @@
       let rateLimitRetrySeconds = 0;
 
       try {
+        await refreshKnowledge(controller.signal);
+        requestSessionId = sessionId;
+        requestKnowledgeVersion = conversationState.knowledgeVersion;
+        userMessageElement = addMessage("user", userMessage);
+        input.value = "";
+        typingElement = addTypingIndicator();
+
         const response = await fetch(API_URL, {
           method: "POST",
           headers: {
@@ -480,12 +494,19 @@
           body: JSON.stringify({
             message: userMessage,
             session_id: sessionId,
-            history: conversationHistory
+            history: conversationHistory,
+            knowledge_version: requestKnowledgeVersion
           }),
           signal: controller.signal
         });
 
         const data = await response.json();
+
+        if (sessionId !== requestSessionId ||
+            conversationState.knowledgeVersion !== requestKnowledgeVersion) {
+          typingElement.remove();
+          return;
+        }
 
         if (!response.ok) {
           if (response.status === 429) {
@@ -510,12 +531,24 @@
           return;
         }
 
-        replaceTypingIndicator(typingElement, function () {
+        if (data.history_reset || data.knowledge_version !== requestKnowledgeVersion) {
+          resetKnowledgeConversation(data.knowledge_version);
+          addMessage("user", userMessage);
           addBotResponse(data, false);
-        });
+        } else {
+          replaceTypingIndicator(typingElement, function () {
+            addBotResponse(data, false);
+          });
+        }
         rememberExchange(userMessage, data.answer);
       } catch (error) {
-        replaceTypingIndicator(typingElement, function () {
+        if (requestSessionId !== null &&
+            (sessionId !== requestSessionId ||
+             conversationState.knowledgeVersion !== requestKnowledgeVersion)) {
+          if (typingElement) typingElement.remove();
+          return;
+        }
+        const showError = function () {
           if (error.name === "AbortError") {
             addMessage(
               "bot",
@@ -529,7 +562,12 @@
               false
             );
           }
-        });
+        };
+        if (typingElement) {
+          replaceTypingIndicator(typingElement, showError);
+        } else {
+          showError();
+        }
 
         console.error(error);
       } finally {
@@ -544,7 +582,7 @@
       }
     });
 
-    function openPanel() {
+    async function openPanel() {
       ensureActiveConversation();
       announceExpiredSessionIfNeeded();
       touchConversation();
@@ -555,6 +593,13 @@
       setTimeout(function () {
         input.focus();
       }, 200);
+
+      try {
+        await refreshKnowledge(AbortSignal.timeout(REQUEST_TIMEOUT_MS));
+      } catch (error) {
+        // Sending a question checks again and cannot use unchecked history.
+        console.error("Could not refresh conversation knowledge", error);
+      }
     }
 
     function closePanel() {
@@ -905,6 +950,8 @@
           state: {
             sessionId: parsedState.sessionId,
             history: sanitizeHistory(parsedState.history),
+            knowledgeVersion: typeof parsedState.knowledgeVersion === "string"
+              ? parsedState.knowledgeVersion : null,
             lastActivityAt: parsedState.lastActivityAt
           },
           expired: false
@@ -918,6 +965,7 @@
       return {
         sessionId: createSessionId(),
         history: [],
+        knowledgeVersion: null,
         lastActivityAt: Date.now()
       };
     }
@@ -928,16 +976,48 @@
       conversationHistory = nextState.history;
     }
 
+    function resetKnowledgeConversation(version) {
+      conversationHistory = [];
+      conversationState.history = [];
+      conversationState.knowledgeVersion = version;
+      shouldAnnounceExpiredSession = false;
+      messages.innerHTML = "";
+      addMessage("bot", "Hi! How can I help you today?");
+      saveConversationState();
+    }
+
+    async function refreshKnowledge(signal) {
+      const response = await fetch(KNOWLEDGE_VERSION_URL, {
+        cache: "no-store",
+        signal: signal
+      });
+      if (!response.ok) throw new Error("Could not check knowledge version.");
+      const data = await response.json();
+      if (typeof data.knowledge_version !== "string" || !data.knowledge_version) {
+        throw new Error("Missing knowledge version.");
+      }
+      ensureActiveConversation();
+      if (conversationState.knowledgeVersion !== data.knowledge_version) {
+        resetKnowledgeConversation(data.knowledge_version);
+      }
+    }
+
     function ensureActiveConversation() {
       const storedConversation = readConversationState();
 
       if (storedConversation.state) {
         const sessionChanged =
           storedConversation.state.sessionId !== sessionId;
+        const knowledgeChanged =
+          storedConversation.state.knowledgeVersion !== conversationState.knowledgeVersion;
 
         applyConversationState(storedConversation.state);
 
-        if (sessionChanged) {
+        if (knowledgeChanged) {
+          messages.innerHTML = "";
+          addMessage("bot", "Hi! How can I help you today?");
+          shouldAnnounceExpiredSession = false;
+        } else if (sessionChanged) {
           shouldAnnounceExpiredSession = true;
         }
 
@@ -1058,5 +1138,8 @@
         Math.random().toString(16).slice(2)
       );
     }
+    refreshKnowledge(AbortSignal.timeout(REQUEST_TIMEOUT_MS)).catch(function (error) {
+      console.error("Could not refresh conversation knowledge", error);
+    });
   })();
 </script>

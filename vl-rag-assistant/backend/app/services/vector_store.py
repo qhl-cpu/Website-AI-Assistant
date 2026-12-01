@@ -90,6 +90,7 @@ def iter_published_page_chunks() -> Iterator[dict]:
 def search_qdrant(
     query_embedding: list[float],
     top_k: int,
+    *, collection_name: str | None = None,
 ) -> list[dict]:
     """
     Retrieve the closest published content chunks from Qdrant Cloud.
@@ -98,9 +99,9 @@ def search_qdrant(
     builder: each item contains a similarity score and its chunk payload.
     """
     client = get_qdrant_client()
-    visible = visibility_filter(client)
+    visible = visibility_filter(client, collection_name=collection_name)
     response = client.query_points(
-        collection_name=QDRANT_COLLECTION_NAME,
+        collection_name=collection_name or QDRANT_COLLECTION_NAME,
         query=query_embedding,
         query_filter=models.Filter(must=[
             models.FieldCondition(key="status", match=models.MatchAny(any=["publish", "manual"])),
@@ -129,11 +130,12 @@ def search_qdrant(
         if len(results) == top_k:
             break
 
-    return expand_campaign_results(results, visible=visible)
+    return expand_campaign_results(results, visible=visible, collection_name=collection_name)
 
 
 def expand_campaign_results(
-    results: list[dict], *, visible: models.Filter | None = None
+    results: list[dict], *, visible: models.Filter | None = None,
+    collection_name: str | None = None
 ) -> list[dict]:
     """Include sibling 11/11 chunks so ranked hits cannot hide offers or terms.
 
@@ -169,7 +171,7 @@ def expand_campaign_results(
         try:
             while len(siblings) < MAX_CAMPAIGN_CHUNKS:
                 points, offset = get_qdrant_client().scroll(
-                    collection_name=QDRANT_COLLECTION_NAME,
+                    collection_name=collection_name or QDRANT_COLLECTION_NAME,
                     scroll_filter=models.Filter(must=[
                         models.FieldCondition(
                             key=field, match=models.MatchValue(value=value)

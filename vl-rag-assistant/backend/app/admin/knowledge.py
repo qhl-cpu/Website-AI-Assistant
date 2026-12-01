@@ -66,9 +66,22 @@ def run_change(operation, *args) -> dict:
 
 @router.get("", dependencies=[Depends(require_enabled)], response_class=HTMLResponse)
 def admin_page():
+    return knowledge_page()
+
+
+def knowledge_page(*, internal: bool = False):
     nonce = secrets.token_urlsafe(24)
+    page = PAGE.read_text(encoding="utf-8").replace("__CSP_NONCE__", nonce)
+    if internal:
+        page = page.replace("<body>", '<body data-library="internal">')
+        page = page.replace("Knowledge library", "Internal knowledge library")
+        page = page.replace("Manage the webpages and files used by the website assistant.",
+                            "Public knowledge is shared read-only. Changes here affect only the employee assistant.")
+        page = page.replace("Administrator access token", "Internal administrator access token")
+        page = page.replace("This file may be used in public chat answers.",
+                            "This file may be used in employee-only answers.")
     return HTMLResponse(
-        PAGE.read_text(encoding="utf-8").replace("__CSP_NONCE__", nonce),
+        page,
         headers={
             **NO_STORE,
             "Content-Security-Policy": (

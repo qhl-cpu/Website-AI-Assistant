@@ -65,6 +65,73 @@ worker and one Azure replica). Use the library for changes to its collection.
 The old bulk uploader is intended for separately managed collections. Code-based
 booking and product guidance is managed separately in `app/knowledge/`.
 
+## Internal employee assistant
+
+The employee UI is a separate HTML page at `app/internal/staff.html`, served by
+this API at `/internal`. Its dedicated knowledge admin is
+`/admin/internal/knowledge`. Open these URLs on the backend host; the HTML uses
+same-origin API requests and is not intended to be pasted into WordPress.
+
+| Interface | Reads | Writes |
+| --- | --- | --- |
+| Existing public assistant and `/admin/knowledge` | Public collection | Public collection only |
+| Employee assistant `/internal` | Public + internal collections | No knowledge writes |
+| Employee admin `/admin/internal/knowledge` | Public sources (read-only) + internal sources | Internal collection only |
+
+Public knowledge is shared live, rather than copied. Refreshes to public
+knowledge become available to employees too. Employee uploads, replacements,
+removals and webpage refreshes never change public points or its knowledge
+version. The internal admin cannot edit or remove public rows, including via
+API requests using their source IDs. The employee assistant also retains the
+existing code-managed clinic policies and product facts.
+
+Add three values to the backend environment (leave the existing public values
+unchanged):
+
+```dotenv
+INTERNAL_QDRANT_COLLECTION_NAME=vl_employee_knowledge
+INTERNAL_STAFF_TOKEN=<a new strong employee access token>
+INTERNAL_KNOWLEDGE_ADMIN_TOKEN=<a different strong internal admin token>
+```
+
+The collection must differ from `QDRANT_COLLECTION_NAME`, and all access tokens
+must differ from each other and `KNOWLEDGE_ADMIN_TOKEN`. Misconfiguration fails
+closed; empty tokens disable the relevant internal entry points. Employee and
+internal admin API calls require their respective `Authorization: Bearer …`
+headers. The employee token cannot administer knowledge, and the existing
+public admin token does not grant internal access. These are shared access
+tokens, not individual employee accounts or SSO.
+
+From the backend directory, inspect and then initialize the internal collection:
+
+```sh
+.venv/bin/python -m scripts.setup_internal_knowledge
+.venv/bin/python -m scripts.setup_internal_knowledge --apply
+```
+
+The check command is read-only. `--apply` creates only the internal collection
+and its payload indexes, matching the public vector layout without copying or
+modifying public knowledge. Use the same embedding model for both collections.
+Restart the local backend and open:
+
+- Employee chat: `http://127.0.0.1:8000/internal`
+- Internal admin: `http://127.0.0.1:8000/admin/internal/knowledge`
+
+Use the employee token for chat and the internal admin token for uploads. The
+same PDF, DOCX, TXT and Markdown support and 10 MB upload limit apply. New
+webpages added here are indexed only in the internal collection. Existing
+public rows remain read-only and are maintained in the original public admin.
+
+Employee conversations and access tokens stay in memory in their browser tab;
+they are never stored in localStorage or shared with the public widget. Sign-out
+or reload clears them. Each question checks a combined public/internal knowledge
+version; updates to either reset internal conversation context. Internal-only
+updates leave public conversations intact. Internal answers and admin responses
+use `Cache-Control: no-store`. Run one backend writer as described above.
+
+Local regression tests use an in-memory Qdrant store and mocked embeddings/model
+calls; they make no changes to hosted collections and incur no API usage.
+
 ## Recovery kit knowledge
 
 `app/knowledge/recovery_kit.py` contains the clinic-provided Skin Recovery & Glow
@@ -134,6 +201,7 @@ current question separately in `message`:
 {
   "message": "How much does that treatment cost?",
   "session_id": "vl-session-123",
+  "knowledge_version": "<current knowledge_version>",
   "history": [
     {"role": "user", "content": "Tell me about Sofwave."},
     {"role": "assistant", "content": "Sofwave is a non-invasive treatment..."}
@@ -151,6 +219,22 @@ The website widget stores this bounded conversation state in browser storage so
 open tabs share the same active session. Five minutes without opening or using
 the assistant expires and removes that state. On the next interaction, the
 widget explicitly tells the user that a new conversation has started.
+
+Conversations are tied to the current knowledge version. The widget checks
+`/knowledge/version` when opened and before sending each question. A published
+upload, replacement, webpage refresh, or removal automatically clears previous
+conversation context on the next interaction. The backend also discards history
+with an outdated or missing version and rechecks before returning an answer.
+Unchanged knowledge preserves normal follow-up context. Existing browser history
+without a knowledge version is cleared on its first check.
+For direct API calls, replace the example version with the value returned by
+`GET /knowledge/version`, and associate saved history with that version.
+
+Frontend knowledge refresh checks (no real network or model calls):
+
+```sh
+node --test ../scripts/tests/widget_knowledge.test.cjs
+```
 
 ## Chat rate limits
 

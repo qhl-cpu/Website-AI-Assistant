@@ -17,6 +17,11 @@ from app.services.rag_service import (
 
 
 class ChatMemoryTests(unittest.TestCase):
+    def setUp(self):
+        version = patch("app.main.current_knowledge_version", return_value="current-version")
+        version.start()
+        self.addCleanup(version.stop)
+
     @patch("app.main.answer_question")
     def test_chat_endpoint_forwards_client_history(self, answer_question_mock):
         history = [
@@ -34,6 +39,7 @@ class ChatMemoryTests(unittest.TestCase):
                 "message": "How much does it cost?",
                 "session_id": "test-session",
                 "history": history,
+                "knowledge_version": "current-version",
             },
         )
 

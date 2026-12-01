@@ -1403,6 +1403,7 @@
     const API_URL = IS_LOCAL_TEST
       ? "http://127.0.0.1:8000/chat"
       : "https://vancouver-laser-api.yellowdesert-40ea49d6.westus2.azurecontainerapps.io/chat";
+    const KNOWLEDGE_VERSION_URL = API_URL.replace(/\/chat$/, "/knowledge/version");
 
     /*
      * This endpoint is created by the WordPress PHP snippet below.
@@ -1415,6 +1416,7 @@
     const RECORDS_KEY = "vl_ai_internal_test_records_v2";
     const SESSION_KEY = "vl_ai_internal_test_session_v2";
     const SESSION_ACTIVITY_KEY = "vl_ai_internal_test_activity_v2";
+    const KNOWLEDGE_VERSION_KEY = "vl_ai_internal_test_knowledge_version";
     const TESTER_NAME_KEY = "vl_ai_internal_tester_name";
     const TESTER_TEAM_KEY = "vl_ai_internal_tester_team";
 
@@ -1494,7 +1496,7 @@
       }
     });
 
-    function openPopup() {
+    async function openPopup() {
       ensureActiveTestingSession();
       announceExpiredTestingSessionIfNeeded();
       touchTestingSession();
@@ -1506,6 +1508,12 @@
       window.setTimeout(function () {
         chatInput.focus();
       }, 150);
+
+      try {
+        await refreshTestingKnowledge(AbortSignal.timeout(REQUEST_TIMEOUT_MS));
+      } catch (error) {
+        console.error("Could not refresh conversation knowledge", error);
+      }
     }
 
     function closePopup() {
@@ -1554,13 +1562,12 @@
       announceExpiredTestingSessionIfNeeded();
       touchTestingSession();
 
-      const userMessageElement = addUserMessage(question);
-
-      chatInput.value = "";
-      chatInput.style.height = "auto";
       setInputState(false);
 
-      const typingMessage = addTypingIndicator();
+      let userMessageElement = null;
+      let typingMessage = null;
+      let requestSessionId = null;
+      let requestKnowledgeVersion = null;
       const controller = new AbortController();
 
       const timeoutId = window.setTimeout(function () {
@@ -1569,6 +1576,12 @@
       let rateLimitRetrySeconds = 0;
 
       try {
+        requestKnowledgeVersion = await refreshTestingKnowledge(controller.signal);
+        requestSessionId = sessionId;
+        userMessageElement = addUserMessage(question);
+        chatInput.value = "";
+        chatInput.style.height = "auto";
+        typingMessage = addTypingIndicator();
         const response = await fetch(API_URL, {
           method: "POST",
           headers: {
@@ -1577,7 +1590,8 @@
           body: JSON.stringify({
             message: question,
             session_id: sessionId,
-            history: getConversationHistory()
+            history: getConversationHistory(),
+            knowledge_version: requestKnowledgeVersion
           }),
           signal: controller.signal
         });
@@ -1588,6 +1602,12 @@
           data = await response.json();
         } catch (parseError) {
           data = null;
+        }
+
+        if (sessionId !== requestSessionId ||
+            localStorage.getItem(KNOWLEDGE_VERSION_KEY) !== requestKnowledgeVersion) {
+          typingMessage.remove();
+          return;
         }
 
         if (!response.ok) {
@@ -1615,6 +1635,12 @@
           return;
         }
 
+        if (data.history_reset || data.knowledge_version !== requestKnowledgeVersion) {
+          beginNewTestingSession(false);
+          localStorage.setItem(KNOWLEDGE_VERSION_KEY, data.knowledge_version);
+          addUserMessage(question);
+        }
+
         const answer =
           data && data.answer
             ? String(data.answer)
@@ -1633,6 +1659,10 @@
           addBotMessage(record, false, data && data.inline_links);
         });
       } catch (error) {
+        if (requestSessionId !== null && sessionId !== requestSessionId) {
+          if (typingMessage) typingMessage.remove();
+          return;
+        }
         const errorMessage =
           error.name === "AbortError"
             ? "The assistant is taking longer than expected. Please try again."
@@ -1645,9 +1675,14 @@
           error.name === "AbortError" ? "timeout" : "network_error"
         );
 
-        replaceTypingIndicator(typingMessage, function () {
+        const showError = function () {
           addBotMessage(errorRecord, false);
-        });
+        };
+        if (typingMessage) {
+          replaceTypingIndicator(typingMessage, showError);
+        } else {
+          showError();
+        }
       } finally {
         window.clearTimeout(timeoutId);
 
@@ -2294,6 +2329,21 @@
         });
 
       return history;
+    }
+
+    async function refreshTestingKnowledge(signal) {
+      const response = await fetch(KNOWLEDGE_VERSION_URL, {cache: "no-store", signal: signal});
+      if (!response.ok) throw new Error("Could not check knowledge version.");
+      const data = await response.json();
+      if (typeof data.knowledge_version !== "string" || !data.knowledge_version) {
+        throw new Error("Missing knowledge version.");
+      }
+      ensureActiveTestingSession();
+      if (localStorage.getItem(KNOWLEDGE_VERSION_KEY) !== data.knowledge_version) {
+        beginNewTestingSession(false);
+        localStorage.setItem(KNOWLEDGE_VERSION_KEY, data.knowledge_version);
+      }
+      return data.knowledge_version;
     }
 
     function updateSessionSummary() {

@@ -150,7 +150,13 @@
 
   <script nonce="__CSP_NONCE__">
     const byId = (id) => document.getElementById(id);
-    const base = "/admin/knowledge";
+    const internal = document.body.dataset.library === "internal";
+    const base = internal ? "/admin/internal/knowledge" : "/admin/knowledge";
+    if (internal) {
+      document.title = "Internal knowledge library · Vancouver Laser";
+      byId("add-file").querySelector("p").textContent = "Employee-only files: PDF, DOCX, TXT or Markdown. Up to 10 MB.";
+      byId("add-page").querySelector("p").textContent = "Add a public Vancouver Laser URL to the employee library only.";
+    }
     const selected = new Set();
     const rows = byId("rows");
     const dialog = byId("replace-dialog");
@@ -204,7 +210,7 @@
     }
 
     function currentSelection() {
-      return sources.filter((item) => selected.has(item.id));
+      return sources.filter((item) => !item.read_only && selected.has(item.id));
     }
 
     function cell(row, value) {
@@ -218,9 +224,9 @@
       const visible = visibleSources();
       const selection = currentSelection();
       const selectAll = byId("select-all");
-      const visibleSelected = visible.filter((item) => selected.has(item.id)).length;
-      selectAll.checked = Boolean(visible.length && visibleSelected === visible.length);
-      selectAll.indeterminate = visibleSelected > 0 && visibleSelected < visible.length;
+      const visibleSelected = visible.filter((item) => !item.read_only && selected.has(item.id)).length;
+      selectAll.checked = Boolean(visible.some((item) => !item.read_only) && visibleSelected === visible.filter((item) => !item.read_only).length);
+      selectAll.indeterminate = visibleSelected > 0 && visibleSelected < visible.filter((item) => !item.read_only).length;
       byId("selected-count").textContent = selection.length + " selected";
       byId("empty").hidden = Boolean(visible.length);
 
@@ -228,6 +234,8 @@
         const row = rows.insertRow();
         const checkbox = document.createElement("input");
         checkbox.type = "checkbox";
+        checkbox.dataset.readOnly = item.read_only ? "true" : "false";
+        checkbox.disabled = Boolean(item.read_only);
         checkbox.checked = selected.has(item.id);
         checkbox.setAttribute("aria-label", "Select " + item.title);
         checkbox.addEventListener("change", () => {
@@ -247,11 +255,12 @@
           url.textContent = item.url;
           nameCell.append(url);
         }
-        cell(row, item.kind === "page" ? "Webpage" : "File");
+        const kind = item.kind === "page" ? "Webpage" : "File";
+        cell(row, internal ? (item.read_only ? "Public · " : "Internal · ") + kind : kind);
         cell(row, item.updated_at ? new Date(item.updated_at).toLocaleString() : "—");
-        cell(row, item.cleanup_pending ? "Cleanup pending" : "Indexed");
+        cell(row, item.cleanup_pending ? "Cleanup pending" : item.read_only ? "Shared · read only" : "Indexed");
         const action = cell(row, "");
-        if (item.kind === "file" && !item.cleanup_pending) {
+        if (!item.read_only && item.kind === "file" && !item.cleanup_pending) {
           const replace = document.createElement("button");
           replace.type = "button";
           replace.textContent = "Replace";
@@ -273,12 +282,12 @@
       const visible = visibleSources();
       const selection = currentSelection();
       const selectAll = byId("select-all");
-      const count = visible.filter((item) => selected.has(item.id)).length;
-      selectAll.checked = Boolean(visible.length && count === visible.length);
-      selectAll.indeterminate = count > 0 && count < visible.length;
+      const count = visible.filter((item) => !item.read_only && selected.has(item.id)).length;
+      selectAll.checked = Boolean(visible.some((item) => !item.read_only) && count === visible.filter((item) => !item.read_only).length);
+      selectAll.indeterminate = count > 0 && count < visible.filter((item) => !item.read_only).length;
       byId("selected-count").textContent = selection.length + " selected";
-      document.querySelectorAll("button, input").forEach((element) => { element.disabled = busy; });
-      selectAll.disabled = busy || !visible.length;
+      document.querySelectorAll("button, input").forEach((element) => { element.disabled = busy || element.dataset.readOnly === "true"; });
+      selectAll.disabled = busy || !visible.some((item) => !item.read_only);
       byId("refresh").disabled = busy || !selection.some((item) => item.kind === "page" && !item.cleanup_pending);
       byId("remove").disabled = busy || !selection.length;
     }
@@ -360,7 +369,7 @@
         headers: {
           "Content-Type": "application/octet-stream",
           "X-Knowledge-Filename": encodeURIComponent(file.name),
-          "X-Knowledge-Public": "yes",
+          ...(internal ? {} : {"X-Knowledge-Public": "yes"}),
         },
         body: file,
       }, key ? "File replaced and indexed." : "File added and indexed.", done));
@@ -393,7 +402,7 @@
       event.preventDefault();
       const form = event.currentTarget;
       const file = byId("new-file").files[0];
-      if (file && confirm("Allow the website assistant to use this file in public chat answers?")) {
+      if (file && (internal || confirm("Allow the website assistant to use this file in public chat answers?"))) {
         upload(file, null, () => form.reset());
       }
     });
@@ -413,7 +422,7 @@
     }));
     byId("search").addEventListener("input", render);
     byId("select-all").addEventListener("change", (event) => {
-      for (const item of visibleSources()) {
+      for (const item of visibleSources().filter((item) => !item.read_only)) {
         if (event.target.checked) selected.add(item.id);
         else selected.delete(item.id);
       }

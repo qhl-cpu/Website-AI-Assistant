@@ -23,7 +23,10 @@ from app.core.config import (
     IS_PRODUCTION,
     TRUST_X_FORWARDED_FOR,
 )
-from app.knowledge.index import require_knowledge_indexes
+from app.internal.router import (
+    router as internal_router, require_staff, current_internal_knowledge_version,
+)
+from app.knowledge.index import knowledge_version, require_knowledge_indexes
 from app.schemas import (
     ChatRequest,
     ChatResponse,
@@ -84,13 +87,14 @@ app = FastAPI(
 )
 
 app.include_router(knowledge_admin_router)
+app.include_router(internal_router)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
     allow_methods=["POST", "GET", "OPTIONS"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 
@@ -132,6 +136,20 @@ def readiness_check():
     return {
         "status": "ready"
     }
+
+
+def current_knowledge_version() -> str:
+    return knowledge_version(get_qdrant_client())
+
+
+@app.get("/knowledge/version")
+def knowledge_revision():
+    try:
+        version = current_knowledge_version()
+    except Exception:
+        logger.exception("Could not read knowledge version")
+        raise HTTPException(503, "Knowledge is temporarily unavailable.") from None
+    return JSONResponse({"knowledge_version": version}, headers={"Cache-Control": "no-store"})
 
 
 @app.get(
@@ -184,6 +202,19 @@ def search(request: SearchRequest):
     responses={429: {"description": "Chat rate limit exceeded."}},
 )
 def chat(request: ChatRequest, http_request: Request):
+    return run_chat(request, http_request)
+
+
+@app.post("/internal/chat", response_model=ChatResponse, dependencies=[Depends(require_staff)])
+def internal_chat(request: ChatRequest, http_request: Request):
+    result = run_chat(request, http_request, internal=True)
+    if isinstance(result, JSONResponse):
+        result.headers["Cache-Control"] = "no-store"
+        return result
+    return JSONResponse(result.model_dump(), headers={"Cache-Control": "no-store"})
+
+
+def run_chat(request: ChatRequest, http_request: Request, *, internal: bool = False):
     """Handle a validated chat request and enforce visitor and IP limits.
 
     Args:
@@ -205,6 +236,8 @@ def chat(request: ChatRequest, http_request: Request):
         failures before returning the public error message.
     """
     client_ip = get_client_ip(http_request)
+    if internal:
+        client_ip = "internal:" + client_ip
     visitor_id = f"{client_ip}:{request.session_id or 'anonymous'}"
     rate_limit = chat_rate_limiter.check(visitor_id, client_ip)
 
@@ -232,11 +265,31 @@ def chat(request: ChatRequest, http_request: Request):
         )
 
     try:
+        get_version = current_internal_knowledge_version if internal else current_knowledge_version
+        version = get_version()
         history = [message.model_dump() for message in request.history]
-        result = answer_question(request.message, history=history)
+        history_reset = request.knowledge_version != version
+        if history_reset:
+            history = []
 
-        return ChatResponse(**result)
+        # Do not return a stale answer if an administrator publishes a change
+        # during retrieval or generation. Retry once against the new knowledge.
+        for _ in range(2):
+            result = (answer_question(request.message, history=history, internal=True) if internal
+                      else answer_question(request.message, history=history))
+            latest_version = get_version()
+            if latest_version == version:
+                return ChatResponse(
+                    **result, knowledge_version=version, history_reset=history_reset,
+                )
+            version = latest_version
+            history = []
+            history_reset = True
 
+        raise HTTPException(503, "Knowledge is being updated. Please try again shortly.")
+
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Chat request failed")
 
