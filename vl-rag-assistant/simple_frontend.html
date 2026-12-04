@@ -59,11 +59,6 @@
         <button id="vl-ai-close" aria-label="Close chat">×</button>
       </div>
 
-      <div class="vl-ai-session-tools">
-        <button id="vl-ai-new-chat" type="button">New chat</button>
-        <button id="vl-ai-clear-chat" type="button">Clear chat</button>
-      </div>
-
       <div id="vl-ai-messages" role="log" aria-live="polite">
         <div class="vl-ai-message vl-ai-message-bot">
           <div class="vl-ai-bubble">Hi! How can I help you today?</div>
@@ -81,8 +76,7 @@
 
       <div class="vl-ai-disclaimer">
         General information only—not medical advice. Please do not share sensitive
-        health information. Chats clear after 24 hours of inactivity. Clearing this
-        chat does not delete follow-up requests already submitted to the clinic.
+        health information.
       </div>
 
       <form id="vl-ai-form">
@@ -118,25 +112,6 @@
     bottom: 28px;
     z-index: 999999;
     font-family: "Inter", "Helvetica Neue", Arial, sans-serif;
-  }
-
-  .vl-ai-session-tools {
-    display: flex;
-    justify-content: flex-end;
-    gap: 16px;
-    padding: 8px 20px;
-    border-bottom: 1px solid var(--vl-ai-border);
-  }
-
-  .vl-ai-session-tools button {
-    border: 0;
-    padding: 4px 0;
-    background: transparent;
-    color: var(--vl-ai-black);
-    text-decoration: underline;
-    font: inherit;
-    font-size: 14px;
-    cursor: pointer;
   }
 
   #vl-ai-session-notice,
@@ -716,12 +691,6 @@
     });
     document.getElementById("vl-ai-start-new").addEventListener("click", function () {
       startNewConversation();
-    });
-    document.getElementById("vl-ai-new-chat").addEventListener("click", function () {
-      startNewConversation();
-    });
-    document.getElementById("vl-ai-clear-chat").addEventListener("click", function () {
-      startNewConversation("cleared");
     });
     window.addEventListener("focus", function () {
       ensureActiveConversation();
@@ -1401,7 +1370,6 @@
     function renderSessionNotice() {
       const notices = {
         expired: EXPIRED_SESSION_GREETING,
-        cleared: "This chat has been cleared from this browser. Follow-up requests already submitted to the clinic have not been deleted.",
         knowledge: "Clinic information has been updated. Earlier messages remain here for reference; new answers use the latest information."
       };
       sessionNotice.textContent = notices[conversationState.notice] || "";
@@ -1437,7 +1405,7 @@
           contactOffered: parsed.contactOffered === true,
           contactDismissed: parsed.contactDismissed === true,
           contactSubmitted: parsed.contactSubmitted === true,
-          notice: ["expired", "cleared", "knowledge"].includes(parsed.notice) ? parsed.notice : null,
+          notice: ["expired", "knowledge"].includes(parsed.notice) ? parsed.notice : null,
           lastActivityAt: parsed.lastActivityAt
         }, expired: false};
       } catch (error) {

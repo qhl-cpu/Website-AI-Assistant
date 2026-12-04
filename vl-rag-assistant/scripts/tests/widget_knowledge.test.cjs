@@ -87,7 +87,7 @@ async function widget(savedVersion = 'v1', options = {}) {
     advance: ms => { now += ms; },
     reload: () => widget(env.version, {state: env.stored(), now}),
     resume: () => get('vl-ai-continue').handlers.click(),
-    newChat: () => get('vl-ai-new-chat').handlers.click(),
+    newChat: () => get('vl-ai-start-new').handlers.click(),
     submit: async () => {
       get('vl-ai-input').value = 'When is the Aurora Demo Evening?';
       await get('vl-ai-form').handlers.submit({preventDefault() {}});
@@ -486,21 +486,19 @@ test('expired history is cleared on reload even if browser timers never ran', as
   assert.match(restored.get('vl-ai-session-notice').text(), /24 hours/);
 });
 
-test('new-chat and clear-chat controls clear drafts and local history', async () => {
-  for (const control of ['vl-ai-new-chat', 'vl-ai-clear-chat', 'vl-ai-start-new']) {
-    const env = await interestedWidget();
-    fillContact(env);
-    env.get('vl-ai-input').value = 'draft';
-    const id = env.stored().sessionId;
-    env.get(control).handlers.click();
-    assert.notEqual(env.stored().sessionId, id);
-    assert.deepEqual(env.stored().history, []);
-    assert.deepEqual(env.stored().transcript, []);
-    assert.equal(env.get('vl-ai-contact-email').value, '');
-    assert.equal(env.get('vl-ai-input').value, '');
-    assert.equal(env.get('vl-ai-contact').hidden, true);
-    assert.equal(env.contactButtons().length, 0);
-  }
+test('starting a new consultation clears drafts and local history', async () => {
+  const env = await interestedWidget();
+  fillContact(env);
+  env.get('vl-ai-input').value = 'draft';
+  const id = env.stored().sessionId;
+  env.newChat();
+  assert.notEqual(env.stored().sessionId, id);
+  assert.deepEqual(env.stored().history, []);
+  assert.deepEqual(env.stored().transcript, []);
+  assert.equal(env.get('vl-ai-contact-email').value, '');
+  assert.equal(env.get('vl-ai-input').value, '');
+  assert.equal(env.get('vl-ai-contact').hidden, true);
+  assert.equal(env.contactButtons().length, 0);
 });
 
 test('waiting for a chat answer does not pause or expire the session', async () => {
