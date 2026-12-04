@@ -76,7 +76,7 @@
 
       <div class="vl-ai-disclaimer">
         General information only—not medical advice. Please do not share sensitive
-        health information.
+        health information. <strong>Any medical concern should call the clinic.</strong>
       </div>
 
       <form id="vl-ai-form">
@@ -935,7 +935,7 @@
       contactSection.setAttribute("aria-modal", String(panel.inert));
       contactForm.hidden = conversationState.contactSubmitted === true;
       if (conversationState.contactSubmitted) {
-        contactStatus.textContent = "Thank you! Your details have been saved for our team to follow up.";
+        contactStatus.textContent = "Thank you! Your details have been saved for our team to follow up. And we will call you back during our business hour.";
       }
     }
 
@@ -1100,8 +1100,8 @@
      * Requires an empty target element, the exact API answer, and link entries
      * supplied as objects in ascending, non-overlapping order. Positions count
      * Unicode code points, with start inclusive and end exclusive. Invalid
-     * ranges or URLs are skipped. A missing or empty link list renders plain text.
-     * Appends text nodes and anchors whose destinations open in a new tab.
+     * ranges or URLs are skipped. Clinic phone numbers also become call links.
+     * Website links open in a new tab; phone links use the device dialer.
      *
      * @param {HTMLElement} container - Empty element that receives the answer.
      * @param {string} answer - Original answer used to calculate link positions.
@@ -1111,7 +1111,7 @@
      */
     function appendLinkedAnswer(container, answer, inlineLinks) {
       if (!Array.isArray(inlineLinks) || inlineLinks.length === 0) {
-        container.textContent = answer;
+        appendPhoneLinkedText(container, answer);
         return;
       }
 
@@ -1135,10 +1135,27 @@
         link.href = href;
         link.target = "_blank";
         link.rel = "noopener noreferrer";
-        container.append(characters.slice(offset, start).join(""), link);
+        appendPhoneLinkedText(container, characters.slice(offset, start).join(""));
+        container.append(link);
         offset = end;
       }
-      container.append(characters.slice(offset).join(""));
+      appendPhoneLinkedText(container, characters.slice(offset).join(""));
+    }
+
+    // Link only the clinic's phone number; keep raw URLs and other text intact.
+    function appendPhoneLinkedText(container, text) {
+      const pattern = /(?:https?:\/\/|www\.)[^\s<>]+|(?<![\w+])(?:\+?1[ \t.\-–‑]*)?(?:\(604\)|604)[ \t.\-–‑]*708[ \t.\-–‑]*9891(?!\w)/g;
+      let offset = 0;
+      for (const match of text.matchAll(pattern)) {
+        if (/^(?:https?:\/\/|www\.)/.test(match[0])) continue;
+        const link = document.createElement("a");
+        link.className = "vl-ai-inline-link";
+        link.textContent = match[0];
+        link.href = "tel:+16047089891";
+        container.append(text.slice(offset, match.index), link);
+        offset = match.index + match[0].length;
+      }
+      container.append(text.slice(offset));
     }
 
     function addTypingIndicator() {

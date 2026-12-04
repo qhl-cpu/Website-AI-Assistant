@@ -398,6 +398,50 @@ test('refresh restores visible history, links, and the manual follow-up button',
   assert.equal(restored.stored().transcript.at(-1).inline_links.length, 1);
 });
 
+test('clinic phone numbers use the gold inline-link style and the device dialer', async () => {
+  const env = await widget();
+  const numbers = ['+1 (604) 708-9891', '604.708.9891', '(604) 708-9891', '604-708-9891', '6047089891'];
+  const answer = '📞 Call ' + numbers.join(' or ') + '.';
+  env.reply = async () => ({answer, knowledge_version: 'v1'});
+  await env.submit();
+  const bubble = env.get('vl-ai-messages').children.at(-1).children[0];
+  assert.equal(bubble.text(), answer);
+  const links = bubble.findByClass('vl-ai-inline-link');
+  assert.deepEqual(links.map(link => link.textContent), numbers);
+  for (const link of links) {
+    assert.equal(link.href, 'tel:+16047089891');
+    assert.equal(link.target, undefined);
+  }
+});
+
+test('website links and clinic phone links coexist and survive a reload', async () => {
+  const env = await widget();
+  const answer = '📞 +1 (604) 708-9891. See Sofwave or call 604.708.9891.';
+  const start = Array.from(answer.slice(0, answer.indexOf('Sofwave'))).length;
+  const url = 'https://www.vancouverlaser.com/sofwave/';
+  env.reply = async () => ({answer, knowledge_version: 'v1',
+    inline_links: [{start, end: start + 7, url}]});
+  await env.submit();
+  for (const current of [env, await env.reload()]) {
+    const bubble = current.get('vl-ai-messages').children.at(-1).children[0];
+    const links = bubble.findByClass('vl-ai-inline-link');
+    assert.equal(bubble.text(), answer);
+    assert.deepEqual(links.map(link => link.href), ['tel:+16047089891', url, 'tel:+16047089891']);
+    assert.equal(links[1].target, '_blank');
+  }
+});
+
+test('other numbers, longer identifiers, raw URLs, and markup remain plain text', async () => {
+  const env = await widget();
+  const answer = '604.879.9896 160470898910 x6047089891 https://example.com/6047089891 www.example.com/6047089891 <img src=x onerror=alert(1)>';
+  env.reply = async () => ({answer, knowledge_version: 'v1',
+    inline_links: [{start: 0, end: 12, url: 'javascript:alert(1)'}]});
+  await env.submit();
+  const bubble = env.get('vl-ai-messages').children.at(-1).children[0];
+  assert.equal(bubble.text(), answer);
+  assert.equal(bubble.findByClass('vl-ai-inline-link').length, 0);
+});
+
 test('29 minutes of inactivity keeps the consultation active', async () => {
   const env = await widget();
   env.advance(29 * 60 * 1000);
