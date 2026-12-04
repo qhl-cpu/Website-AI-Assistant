@@ -15,7 +15,9 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 
 // Exercise the real widget's event handlers with browser storage and HTTP
 // responses in memory. These checks make no external calls or model requests.
-async function widget(savedVersion = 'v1') {
+async function widget(savedVersion = 'v1', options = {}) {
+  let now = options.now ?? Date.now();
+  class Clock extends Date { static now() { return now; } }
   class Element {
     constructor() {
       this.children = [];
@@ -29,6 +31,15 @@ async function widget(savedVersion = 'v1') {
     }
     set innerHTML(value) { this.children = []; this.textContent = value; }
     appendChild(child) { child.parent = this; this.children.push(child); return child; }
+    append(...items) {
+      for (const item of items) {
+        if (typeof item === 'string') {
+          const node = new Element();
+          node.textContent = item;
+          this.appendChild(node);
+        } else this.appendChild(item);
+      }
+    }
     addEventListener(name, handler) { this.handlers[name] = handler; }
     setAttribute() {}
     focus() {}
@@ -49,9 +60,9 @@ async function widget(savedVersion = 'v1') {
       return [...(this.className === name ? [this] : []), ...this.children.flatMap(child => child.findByClass(name))];
     }
   }
-  const state = {
+  const state = options.state || {
     sessionId: 'demo-session', history: oldHistory,
-    knowledgeVersion: savedVersion, lastActivityAt: Date.now(),
+    knowledgeVersion: savedVersion, lastActivityAt: now,
   };
   const storage = new Map([[key, JSON.stringify(state)]]);
   const elements = new Map();
@@ -66,13 +77,17 @@ async function widget(savedVersion = 'v1') {
     contacts: [],
     contactButtons: () => get('vl-ai-messages').findByClass('vl-ai-contact-open'),
     fireExpiryTimer: () => {
-      const entry = [...timers].find(([, timer]) => timer.delay > 290000 && timer.delay <= 300050);
-      assert.ok(entry, 'expected a five-minute expiry timer');
+      const entry = [...timers].find(([, timer]) => timer.delay > 100000);
+      assert.ok(entry, 'expected a session lifecycle timer');
       timers.delete(entry[0]);
       entry[1].handler();
     },
     stored: () => JSON.parse(storage.get(key)),
-    expire: () => storage.set(key, JSON.stringify({...env.stored(), lastActivityAt: Date.now() - 301000})),
+    expire: () => storage.set(key, JSON.stringify({...env.stored(), lastActivityAt: now - 86400001})),
+    advance: ms => { now += ms; },
+    reload: () => widget(env.version, {state: env.stored(), now}),
+    resume: () => get('vl-ai-continue').handlers.click(),
+    newChat: () => get('vl-ai-new-chat').handlers.click(),
     submit: async () => {
       get('vl-ai-input').value = 'When is the Aurora Demo Evening?';
       await get('vl-ai-form').handlers.submit({preventDefault() {}});
@@ -84,23 +99,31 @@ async function widget(savedVersion = 'v1') {
     setItem: (name, value) => storage.set(name, value),
     removeItem: name => storage.delete(name),
   };
+  env.replaceState = state => {
+    storage.set(key, JSON.stringify(state));
+    env.windowHandlers.storage({key});
+  };
   env.externalUpdate = version => {
     storage.set(key, JSON.stringify({...env.stored(), history: [], knowledgeVersion: version}));
     env.windowHandlers.storage({key});
   };
+  let uuid = 0;
+  const document = {getElementById: get, createElement: () => new Element(),
+    addEventListener: (name, handler) => { env.windowHandlers[name] = handler; }};
   const window = {
-    location: {hostname: '127.0.0.1'}, crypto: {randomUUID: () => 'test-id'},
+    location: {hostname: '127.0.0.1'}, crypto: {randomUUID: () => 'test-id-' + (++uuid)},
     addEventListener: (name, handler) => { env.windowHandlers[name] = handler; },
     requestAnimationFrame: handler => handler(),
     setTimeout: (handler, delay) => { const id = ++nextTimerId; timers.set(id, {handler, delay}); return id; },
     clearTimeout: id => timers.delete(id), setInterval: () => 1, clearInterval() {},
   };
   vm.runInNewContext(script, {
-    window, localStorage, document: {getElementById: get, createElement: () => new Element()},
+    window, localStorage, document, Date: Clock,
     setTimeout: window.setTimeout, clearTimeout: window.clearTimeout,
     AbortController, AbortSignal, URL, console: {error() {}},
     fetch: async (url, options) => {
       if (url.endsWith('/knowledge/version')) {
+        if (env.versionReply) return env.versionReply();
         if (env.failCheck) throw new Error('offline');
         return {ok: true, json: async () => ({knowledge_version: env.version})};
       }
@@ -151,10 +174,11 @@ test('the next question after an update sends no expired history', async () => {
   assert.deepEqual(env.requests[0].history, []);
   assert.equal(env.requests[0].knowledge_version, 'v2');
   assert.equal(env.stored().history.length, 2);
-  assert.ok(!JSON.stringify(env.stored()).includes('MAPLE-4827'));
+  assert.ok(!JSON.stringify(env.stored().history).includes('MAPLE-4827'));
+  assert.ok(env.get('vl-ai-messages').text().includes('MAPLE-4827'));
 });
 
-test('a backend reset between version check and answer removes previous exchanges', async () => {
+test('a backend reset preserves visible exchanges but clears AI context', async () => {
   const env = await widget();
   env.reply = async () => ({
     answer: 'Current knowledge only', sources: [], knowledge_version: 'v2', history_reset: true,
@@ -162,7 +186,7 @@ test('a backend reset between version check and answer removes previous exchange
   await env.submit();
   assert.equal(env.stored().knowledgeVersion, 'v2');
   assert.equal(env.stored().history.length, 2);
-  assert.ok(!env.get('vl-ai-messages').text().includes('MAPLE-4827'));
+  assert.ok(env.get('vl-ai-messages').text().includes('MAPLE-4827'));
 });
 
 test('a failed version check blocks the question and keeps the unsent draft', async () => {
@@ -181,10 +205,11 @@ test('a knowledge update in another tab discards an in-flight old answer', async
   const pending = env.submit();
   await flush();
   env.externalUpdate('v2');
-  finish({answer: 'MAPLE-4827', sources: [], knowledge_version: 'v1'});
+  finish({answer: 'LATE STALE ANSWER', sources: [], knowledge_version: 'v1'});
   await pending;
   assert.deepEqual(env.stored().history, []);
-  assert.ok(!env.get('vl-ai-messages').text().includes('MAPLE-4827'));
+  assert.ok(env.get('vl-ai-messages').text().includes('MAPLE-4827'));
+  assert.ok(!env.get('vl-ai-messages').text().includes('LATE STALE ANSWER'));
 });
 
 async function interestedWidget() {
@@ -282,14 +307,13 @@ test('dismissing the form persists for the session and informs the assistant', a
   assert.equal(env.get('vl-ai-contact').hidden, true);
 });
 
-test('session expiry clears contact fields and discards a late submission response', async () => {
+test('starting a new chat clears contact fields and discards a late submission response', async () => {
   const env = await interestedWidget();
   fillContact(env);
   let finish;
   env.contactReply = () => new Promise(resolve => { finish = resolve; });
   const pending = submitContact(env);
-  env.expire();
-  await env.open();
+  env.newChat();
   finish({ok: true, json: async () => ({saved: true})});
   await pending;
   assert.equal(env.get('vl-ai-contact-email').value, '');
@@ -320,26 +344,22 @@ test('the reply button reopens a dismissed form without sending another chat req
   assert.equal(env.contacts[0].history.length, 4);
 });
 
-test('after five-minute auto-close the reply button starts a fresh usable form without expired history', async () => {
+test('a follow-up button resumes a paused consultation without restoring cleared drafts', async () => {
   const env = await interestedWidget();
-  fillContact(env);
   const previousSessionId = env.stored().sessionId;
   const button = env.contactButtons()[0];
-  env.expire();
+  env.get('vl-ai-contact-dismiss').handlers.click();
+  env.advance(30 * 60 * 1000);
   env.fireExpiryTimer();
-  assert.equal(env.get('vl-ai-contact').hidden, true);
-  assert.equal(env.get('vl-ai-contact-email').value, '');
+  assert.equal(env.get('vl-ai-session-choice').hidden, false);
   assert.equal(env.contactButtons()[0], button);
   button.handlers.click();
+  assert.equal(env.get('vl-ai-session-choice').hidden, true);
   assert.equal(env.get('vl-ai-contact').hidden, false);
-  assert.notEqual(env.stored().sessionId, previousSessionId);
-  assert.deepEqual(env.stored().history, []);
-  assert.ok(!env.get('vl-ai-messages').text().includes('MAPLE-4827'));
-  assert.equal(env.contactButtons().length, 1);
+  assert.equal(env.stored().sessionId, previousSessionId);
   fillContact(env);
   await submitContact(env);
-  assert.deepEqual(env.contacts[0].history, []);
-  assert.equal(env.stored().contactSubmitted, true);
+  assert.equal(env.contacts[0].history.length, 4);
 });
 
 test('reopening a submitted request shows its confirmation and cannot create a duplicate', async () => {
@@ -353,4 +373,248 @@ test('reopening a submitted request shows its confirmation and cannot create a d
   assert.match(env.get('vl-ai-contact-status').textContent, /Thank you/);
   await submitContact(env);
   assert.equal(env.contacts.length, 1);
+});
+
+
+test('refresh restores visible history, links, and the manual follow-up button', async () => {
+  const env = await widget();
+  env.reply = async () => ({answer: 'Sofwave information', request_contact: true,
+    sources: [{title: 'Sofwave', url: 'https://www.vancouverlaser.com/sofwave/'}],
+    inline_links: [{start: 0, end: 7, url: 'https://www.vancouverlaser.com/sofwave/'}],
+    knowledge_version: 'v1'});
+  await env.submit();
+  env.get('vl-ai-contact-dismiss').handlers.click();
+  const restored = await env.reload();
+  assert.equal(restored.stored().sessionId, env.stored().sessionId);
+  assert.deepEqual(restored.stored().history, env.stored().history);
+  assert.match(restored.get('vl-ai-messages').text(), /MAPLE-4827/);
+  assert.match(restored.get('vl-ai-messages').text(), /Sofwave/);
+  assert.equal(restored.contactButtons().length, 1);
+  assert.match(restored.contactButtons()[0].text(), /follow-up from our team/);
+  assert.equal(restored.get('vl-ai-contact').hidden, true);
+  restored.contactButtons()[0].handlers.click();
+  assert.equal(restored.get('vl-ai-contact').hidden, false);
+  assert.equal(restored.requests.length, 0);
+  assert.equal(restored.stored().transcript.at(-1).inline_links.length, 1);
+});
+
+test('29 minutes of inactivity keeps the consultation active', async () => {
+  const env = await widget();
+  env.advance(29 * 60 * 1000);
+  await env.open();
+  assert.equal(env.get('vl-ai-session-choice').hidden, true);
+  await env.submit();
+  assert.deepEqual(env.requests[0].history, oldHistory);
+});
+
+test('30 minutes pauses without clearing chat or contact drafts; Continue preserves the session', async () => {
+  const env = await interestedWidget();
+  fillContact(env);
+  env.get('vl-ai-input').value = 'My unfinished question';
+  const before = env.stored();
+  env.advance(30 * 60 * 1000);
+  env.fireExpiryTimer();
+  assert.equal(env.get('vl-ai-session-choice').hidden, false);
+  assert.equal(env.get('vl-ai-input').disabled, true);
+  assert.equal(env.get('vl-ai-contact-email').value, 'visitor@example.com');
+  assert.equal(env.get('vl-ai-input').value, 'My unfinished question');
+  assert.deepEqual(env.stored(), before);
+  env.resume();
+  assert.equal(env.get('vl-ai-session-choice').hidden, true);
+  assert.equal(env.get('vl-ai-input').disabled, false);
+  assert.equal(env.get('vl-ai-contact').hidden, false);
+  assert.equal(env.stored().sessionId, before.sessionId);
+  assert.deepEqual(env.stored().history, before.history);
+});
+
+test('opening or reloading a paused chat does not silently resume it', async () => {
+  const env = await widget();
+  const lastActivity = env.stored().lastActivityAt;
+  env.advance(31 * 60 * 1000);
+  await env.open();
+  assert.equal(env.get('vl-ai-session-choice').hidden, false);
+  assert.equal(env.stored().lastActivityAt, lastActivity);
+  const restored = await env.reload();
+  assert.equal(restored.get('vl-ai-session-choice').hidden, false);
+  assert.equal(restored.stored().lastActivityAt, lastActivity);
+  await restored.submit();
+  assert.equal(restored.requests.length, 0);
+  restored.resume();
+  await restored.submit();
+  assert.deepEqual(restored.requests[0].history, oldHistory);
+});
+
+test('chat typing and contact typing extend activity without a model call', async () => {
+  const env = await interestedWidget();
+  const id = env.stored().sessionId;
+  for (let i = 0; i < 4; i++) {
+    env.advance(20 * 60 * 1000);
+    env.get('vl-ai-input').value = 'Still typing';
+    env.get('vl-ai-input').handlers.input();
+    env.advance(20 * 60 * 1000);
+    env.get('vl-ai-contact-form').handlers.input();
+  }
+  assert.equal(env.stored().sessionId, id);
+  assert.equal(env.get('vl-ai-session-choice').hidden, true);
+  assert.equal(env.requests.length, 1);
+});
+
+test('24 hours clears local transcript, AI history, contact draft, and follow-up buttons', async () => {
+  const env = await interestedWidget();
+  fillContact(env);
+  const id = env.stored().sessionId;
+  env.advance(24 * 60 * 60 * 1000);
+  env.fireExpiryTimer();
+  assert.notEqual(env.stored().sessionId, id);
+  assert.deepEqual(env.stored().history, []);
+  assert.deepEqual(env.stored().transcript, []);
+  assert.equal(env.get('vl-ai-contact-email').value, '');
+  assert.equal(env.contactButtons().length, 0);
+  assert.ok(!env.get('vl-ai-messages').text().includes('MAPLE-4827'));
+  assert.match(env.get('vl-ai-session-notice').text(), /24 hours/);
+  assert.match(env.get('vl-ai-session-notice').text(), /have not been deleted/);
+  const restored = await env.reload();
+  assert.match(restored.get('vl-ai-session-notice').text(), /24 hours/);
+});
+
+test('expired history is cleared on reload even if browser timers never ran', async () => {
+  const env = await widget();
+  env.advance(24 * 60 * 60 * 1000);
+  const restored = await env.reload();
+  assert.deepEqual(restored.stored().history, []);
+  assert.deepEqual(restored.stored().transcript, []);
+  assert.match(restored.get('vl-ai-session-notice').text(), /24 hours/);
+});
+
+test('new-chat and clear-chat controls clear drafts and local history', async () => {
+  for (const control of ['vl-ai-new-chat', 'vl-ai-clear-chat', 'vl-ai-start-new']) {
+    const env = await interestedWidget();
+    fillContact(env);
+    env.get('vl-ai-input').value = 'draft';
+    const id = env.stored().sessionId;
+    env.get(control).handlers.click();
+    assert.notEqual(env.stored().sessionId, id);
+    assert.deepEqual(env.stored().history, []);
+    assert.deepEqual(env.stored().transcript, []);
+    assert.equal(env.get('vl-ai-contact-email').value, '');
+    assert.equal(env.get('vl-ai-input').value, '');
+    assert.equal(env.get('vl-ai-contact').hidden, true);
+    assert.equal(env.contactButtons().length, 0);
+  }
+});
+
+test('waiting for a chat answer does not pause or expire the session', async () => {
+  const env = await widget();
+  let finish;
+  env.reply = () => new Promise(resolve => { finish = resolve; });
+  const pending = env.submit();
+  await flush();
+  const id = env.stored().sessionId;
+  env.advance(24 * 60 * 60 * 1000);
+  env.fireExpiryTimer();
+  assert.equal(env.stored().sessionId, id);
+  assert.equal(env.get('vl-ai-session-choice').hidden, true);
+  finish({answer: 'Here is your answer', knowledge_version: 'v1'});
+  await pending;
+  assert.equal(env.stored().history.length, 4);
+});
+
+test('waiting for a contact submission does not clear the form or expire the session', async () => {
+  const env = await interestedWidget();
+  fillContact(env);
+  let finish;
+  env.contactReply = () => new Promise(resolve => { finish = resolve; });
+  const pending = submitContact(env);
+  const id = env.stored().sessionId;
+  env.advance(24 * 60 * 60 * 1000);
+  env.fireExpiryTimer();
+  assert.equal(env.stored().sessionId, id);
+  assert.equal(env.get('vl-ai-contact-email').value, 'visitor@example.com');
+  finish({ok: true, json: async () => ({saved: true})});
+  await pending;
+  assert.equal(env.stored().contactSubmitted, true);
+});
+
+test('starting a new chat while an answer is pending discards the old answer', async () => {
+  const env = await widget();
+  let finish;
+  env.reply = () => new Promise(resolve => { finish = resolve; });
+  const pending = env.submit();
+  await flush();
+  env.newChat();
+  finish({answer: 'LATE ANSWER', knowledge_version: 'v1'});
+  await pending;
+  assert.deepEqual(env.stored().history, []);
+  assert.deepEqual(env.stored().transcript, []);
+  assert.ok(!env.get('vl-ai-messages').text().includes('LATE ANSWER'));
+});
+
+test('knowledge updates preserve the transcript and follow-up entry across refresh', async () => {
+  const env = await interestedWidget();
+  env.version = 'v2';
+  await env.open();
+  assert.deepEqual(env.stored().history, []);
+  assert.equal(env.contactButtons().length, 1);
+  assert.match(env.get('vl-ai-session-notice').text(), /latest information/);
+  const restored = await env.reload();
+  assert.deepEqual(restored.stored().history, []);
+  assert.equal(restored.contactButtons().length, 1);
+  assert.match(restored.get('vl-ai-messages').text(), /MAPLE-4827/);
+  restored.contactButtons()[0].handlers.click();
+  fillContact(restored);
+  await submitContact(restored);
+  assert.deepEqual(restored.contacts[0].history, []);
+});
+
+test('new-chat changes in another tab clear the old display and drafts', async () => {
+  const env = await interestedWidget();
+  fillContact(env);
+  const other = {...env.stored(), sessionId: 'another-session', history: [], transcript: [],
+    contactOffered: false, contactSubmitted: false, contactDismissed: false};
+  // Represent another tab replacing the browser's shared conversation state.
+  env.replaceState(other);
+  assert.deepEqual(env.stored().history, []);
+  assert.equal(env.get('vl-ai-contact-email').value, '');
+  assert.equal(env.contactButtons().length, 0);
+  assert.ok(!env.get('vl-ai-messages').text().includes('MAPLE-4827'));
+});
+
+
+test('legacy dismissed contact invitations regain a manual button during migration', async () => {
+  const env = await widget('v1', {state: {sessionId: 'legacy', history: oldHistory,
+    knowledgeVersion: 'v1', contactDismissed: true, lastActivityAt: Date.now()}});
+  assert.equal(env.get('vl-ai-contact').hidden, true);
+  assert.equal(env.contactButtons().length, 1);
+  env.contactButtons()[0].handlers.click();
+  assert.equal(env.get('vl-ai-contact').hidden, false);
+  assert.equal(env.requests.length, 0);
+});
+
+test('new chat during the knowledge check prevents the old question from being sent', async () => {
+  const env = await widget();
+  let finish;
+  env.versionReply = () => new Promise(resolve => { finish = resolve; });
+  const pending = env.submit();
+  await flush();
+  env.newChat();
+  finish({ok: true, json: async () => ({knowledge_version: 'v1'})});
+  await pending;
+  assert.equal(env.requests.length, 0);
+  assert.deepEqual(env.stored().history, []);
+  assert.deepEqual(env.stored().transcript, []);
+  assert.equal(env.get('vl-ai-input').disabled, false);
+});
+
+test('history and transcript stay bounded without sending display metadata to the model', async () => {
+  const env = await widget();
+  env.reply = async () => ({answer: 'x'.repeat(4000), request_contact: true, knowledge_version: 'v1'});
+  for (let i = 0; i < 35; i++) await env.submit();
+  const state = env.stored();
+  assert.ok(state.history.length <= 60);
+  assert.ok(state.transcript.length <= 60);
+  for (const list of [state.history, state.transcript]) {
+    assert.ok(list.reduce((sum, message) => sum + message.content.length, 0) <= 60000);
+  }
+  assert.ok(env.requests.at(-1).history.every(message => Object.keys(message).length === 2));
+  assert.ok(state.transcript.some(message => message.request_contact));
 });

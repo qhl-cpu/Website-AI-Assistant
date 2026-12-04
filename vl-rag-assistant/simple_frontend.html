@@ -59,15 +59,30 @@
         <button id="vl-ai-close" aria-label="Close chat">×</button>
       </div>
 
+      <div class="vl-ai-session-tools">
+        <button id="vl-ai-new-chat" type="button">New chat</button>
+        <button id="vl-ai-clear-chat" type="button">Clear chat</button>
+      </div>
+
       <div id="vl-ai-messages" role="log" aria-live="polite">
         <div class="vl-ai-message vl-ai-message-bot">
           <div class="vl-ai-bubble">Hi! How can I help you today?</div>
         </div>
       </div>
 
+      <p id="vl-ai-session-notice" role="status" hidden></p>
+      <section id="vl-ai-session-choice" aria-labelledby="vl-ai-session-choice-title" hidden>
+        <p id="vl-ai-session-choice-title">Welcome back. Continue your previous consultation?</p>
+        <div>
+          <button id="vl-ai-continue" type="button">Continue consultation</button>
+          <button id="vl-ai-start-new" type="button">Start new consultation</button>
+        </div>
+      </section>
+
       <div class="vl-ai-disclaimer">
         General information only—not medical advice. Please do not share sensitive
-        health information.
+        health information. Chats clear after 24 hours of inactivity. Clearing this
+        chat does not delete follow-up requests already submitted to the clinic.
       </div>
 
       <form id="vl-ai-form">
@@ -104,6 +119,50 @@
     z-index: 999999;
     font-family: "Inter", "Helvetica Neue", Arial, sans-serif;
   }
+
+  .vl-ai-session-tools {
+    display: flex;
+    justify-content: flex-end;
+    gap: 16px;
+    padding: 8px 20px;
+    border-bottom: 1px solid var(--vl-ai-border);
+  }
+
+  .vl-ai-session-tools button {
+    border: 0;
+    padding: 4px 0;
+    background: transparent;
+    color: var(--vl-ai-black);
+    text-decoration: underline;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+  #vl-ai-session-notice,
+  #vl-ai-session-choice {
+    flex-shrink: 0;
+    margin: 0;
+    padding: 12px 18px;
+    border-top: 1px solid var(--vl-ai-border);
+    background: var(--vl-ai-cream);
+    color: var(--vl-ai-black);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  #vl-ai-session-choice p { margin: 0 0 10px; }
+  #vl-ai-session-choice > div { display: flex; flex-wrap: wrap; gap: 8px; }
+  #vl-ai-session-choice button {
+    padding: 8px 12px;
+    border: 1px solid var(--vl-ai-border);
+    border-radius: 12px;
+    background: var(--vl-ai-cream-light);
+    color: var(--vl-ai-black);
+    font: inherit;
+    cursor: pointer;
+  }
+  #vl-ai-continue { font-weight: 600; }
 
   #vl-ai-toggle {
     display: flex;
@@ -597,12 +656,13 @@
     const KNOWLEDGE_VERSION_URL = API_URL.replace(/\/chat$/, "/knowledge/version");
     const FOLLOW_UP_URL = API_URL.replace(/\/chat$/, "/follow-ups");
     const REQUEST_TIMEOUT_MS = 45000;
-    const SESSION_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+    const SESSION_PAUSE_TIMEOUT_MS = 30 * 60 * 1000;
+    const SESSION_IDLE_TIMEOUT_MS = 24 * 60 * 60 * 1000;
     const MAX_HISTORY_MESSAGES = 60;
     const MAX_HISTORY_CHARS = 60000;
     const CONVERSATION_STORAGE_KEY = "vl_ai_conversation_state_v2";
     const EXPIRED_SESSION_GREETING =
-      "Welcome back. For your privacy, your previous conversation expired after 5 minutes of inactivity, so I’ve started a new conversation. How can I help you?";
+      "Your previous chat was cleared from this browser after 24 hours of inactivity. Follow-up requests already submitted to the clinic have not been deleted.";
 
     const toggleButton = document.getElementById("vl-ai-toggle");
     const closeButton = document.getElementById("vl-ai-close");
@@ -612,6 +672,9 @@
     const input = document.getElementById("vl-ai-input");
     const sendButton = document.getElementById("vl-ai-send");
     const messages = document.getElementById("vl-ai-messages");
+    const sessionChoice = document.getElementById("vl-ai-session-choice");
+    const sessionNotice = document.getElementById("vl-ai-session-notice");
+    const continueButton = document.getElementById("vl-ai-continue");
     const contactSection = document.getElementById("vl-ai-contact");
     const contactForm = document.getElementById("vl-ai-contact-form");
     const contactName = document.getElementById("vl-ai-contact-name");
@@ -622,25 +685,56 @@
     const contactStatus = document.getElementById("vl-ai-contact-status");
     let contactSubmitting = false;
 
-    const initialConversation = readConversationState();
+    const initialConversation = readConversationState(true);
     let conversationState =
       initialConversation.state || createConversationState();
     let sessionId = conversationState.sessionId;
     let conversationHistory = conversationState.history;
-    let shouldAnnounceExpiredSession = initialConversation.expired;
+    if (initialConversation.expired) conversationState.notice = "expired";
+    let sessionPaused = false;
+    let chatRequestInFlight = false;
+    let activeChatController = null;
+    let sessionGeneration = 0;
     let conversationExpiryTimerId = null;
     let rateLimitTimerId = null;
 
-    renderContactSection();
+    renderConversation();
+    updateSessionChoice();
+    renderSessionNotice();
     window.addEventListener("resize", renderContactSection);
+    input.addEventListener("input", recordInputActivity);
     contactForm.addEventListener("input", function () {
-      ensureActiveConversation();
-      touchConversation();
+      recordInputActivity();
       contactName.setCustomValidity("");
       contactEmail.setCustomValidity("");
       contactPhone.setCustomValidity("");
     });
+    continueButton.addEventListener("click", function () {
+      ensureActiveConversation();
+      touchConversation();
+      focusInputWithoutScrolling();
+    });
+    document.getElementById("vl-ai-start-new").addEventListener("click", function () {
+      startNewConversation();
+    });
+    document.getElementById("vl-ai-new-chat").addEventListener("click", function () {
+      startNewConversation();
+    });
+    document.getElementById("vl-ai-clear-chat").addEventListener("click", function () {
+      startNewConversation("cleared");
+    });
+    window.addEventListener("focus", function () {
+      ensureActiveConversation();
+      updateSessionChoice();
+    });
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") {
+        ensureActiveConversation();
+        updateSessionChoice();
+      }
+    });
     document.getElementById("vl-ai-contact-dismiss").addEventListener("click", function () {
+      ensureActiveConversation();
       conversationState.contactDismissed = true;
       clearContactForm();
       touchConversation();
@@ -650,45 +744,16 @@
     });
     contactForm.addEventListener("submit", submitContact);
 
-    if (!initialConversation.state) {
-      saveConversationState();
-    } else {
-      scheduleConversationExpiration();
-    }
+    saveConversationState();
 
     window.addEventListener("storage", function (event) {
       if (event.key !== CONVERSATION_STORAGE_KEY) {
         return;
       }
 
-      const storedConversation = readConversationState();
-
-      if (!storedConversation.state) {
-        conversationHistory = [];
-        conversationState.history = [];
-        shouldAnnounceExpiredSession = true;
-        clearContactForm();
-        contactSection.hidden = true;
-        panel.inert = false;
-        return;
-      }
-
-      const sessionChanged =
-        storedConversation.state.sessionId !== sessionId;
-      const knowledgeChanged =
-        storedConversation.state.knowledgeVersion !== conversationState.knowledgeVersion;
-
-      applyConversationState(storedConversation.state);
+      ensureActiveConversation();
+      updateSessionChoice();
       scheduleConversationExpiration();
-
-      if (knowledgeChanged) {
-        messages.innerHTML = "";
-        addMessage("bot", "Hi! How can I help you today?");
-        shouldAnnounceExpiredSession = false;
-      } else if (sessionChanged) {
-        shouldAnnounceExpiredSession = true;
-        announceExpiredSessionIfNeeded();
-      }
     });
 
     toggleButton.addEventListener("click", function () {
@@ -709,9 +774,11 @@
       }
 
       ensureActiveConversation();
-      announceExpiredSessionIfNeeded();
+      updateSessionChoice();
+      if (sessionPaused || chatRequestInFlight || rateLimitTimerId !== null) return;
       touchConversation();
-
+      const requestGeneration = sessionGeneration;
+      chatRequestInFlight = true;
       setInputState(false);
 
       let userMessageElement = null;
@@ -719,6 +786,7 @@
       let requestSessionId = null;
       let requestKnowledgeVersion = null;
       const controller = new AbortController();
+      activeChatController = controller;
       const timeoutId = setTimeout(function () {
         controller.abort();
       }, REQUEST_TIMEOUT_MS);
@@ -726,6 +794,7 @@
 
       try {
         await refreshKnowledge(controller.signal);
+        if (requestGeneration !== sessionGeneration) return;
         requestSessionId = sessionId;
         requestKnowledgeVersion = conversationState.knowledgeVersion;
         userMessageElement = addMessage("user", userMessage);
@@ -751,7 +820,8 @@
         const data = await response.json();
 
         if (sessionId !== requestSessionId ||
-            conversationState.knowledgeVersion !== requestKnowledgeVersion) {
+            conversationState.knowledgeVersion !== requestKnowledgeVersion ||
+            requestGeneration !== sessionGeneration) {
           typingElement.remove();
           return;
         }
@@ -781,21 +851,21 @@
 
         if (data.history_reset || data.knowledge_version !== requestKnowledgeVersion) {
           resetKnowledgeConversation(data.knowledge_version);
-          addMessage("user", userMessage);
+          typingElement.remove();
           addBotResponse(data, false);
         } else {
           replaceTypingIndicator(typingElement, function () {
             addBotResponse(data, false);
           });
         }
-        rememberExchange(userMessage, data.answer);
+        rememberExchange(userMessage, data);
         conversationState.contactOffered = data.request_contact === true;
         saveConversationState();
         renderContactSection();
       } catch (error) {
-        if (requestSessionId !== null &&
+        if (requestGeneration !== sessionGeneration || (requestSessionId !== null &&
             (sessionId !== requestSessionId ||
-             conversationState.knowledgeVersion !== requestKnowledgeVersion)) {
+             conversationState.knowledgeVersion !== requestKnowledgeVersion))) {
           if (typingElement) typingElement.remove();
           return;
         }
@@ -823,26 +893,32 @@
         console.error(error);
       } finally {
         clearTimeout(timeoutId);
-
-        if (rateLimitRetrySeconds > 0) {
-          startRateLimitCooldown(rateLimitRetrySeconds);
-        } else {
-          setInputState(true);
-          focusInputWithoutScrolling();
+        if (requestGeneration === sessionGeneration) {
+          chatRequestInFlight = false;
+          activeChatController = null;
+          touchConversation();
+          if (rateLimitRetrySeconds > 0) {
+            startRateLimitCooldown(rateLimitRetrySeconds);
+          } else {
+            setInputState(true);
+            focusInputWithoutScrolling();
+          }
         }
       }
     });
 
     async function openPanel() {
       ensureActiveConversation();
-      announceExpiredSessionIfNeeded();
-      touchConversation();
+      updateSessionChoice();
+      if (!sessionPaused) touchConversation();
 
       windows.classList.add("vl-ai-open");
       panel.setAttribute("aria-hidden", "false");
       toggleButton.setAttribute("aria-expanded", "true");
       setTimeout(function () {
-        if (!contactSection.hidden && window.innerWidth < 800) {
+        if (sessionPaused) {
+          continueButton.focus();
+        } else if (!contactSection.hidden && window.innerWidth < 800) {
           (contactForm.hidden ? document.getElementById("vl-ai-contact-dismiss") : contactName).focus();
         } else {
           input.focus();
@@ -873,15 +949,7 @@
 
     function openContactWindow() {
       ensureActiveConversation();
-      const expired = shouldAnnounceExpiredSession;
-      announceExpiredSessionIfNeeded();
-      if (expired) {
-        // Keep a current action in the new chat, without restoring expired history.
-        addBotResponse({
-          answer: "You can still request a clinic follow-up using the contact form.",
-          request_contact: true
-        });
-      }
+      // An explicit follow-up request also resumes a paused consultation.
       conversationState.contactOffered = true;
       conversationState.contactDismissed = false;
       touchConversation();
@@ -891,7 +959,7 @@
     }
 
     function renderContactSection() {
-      contactSection.hidden = conversationState.contactDismissed ||
+      contactSection.hidden = sessionPaused || conversationState.contactDismissed ||
         !(conversationState.contactOffered || conversationState.contactSubmitted);
       panel.inert = !contactSection.hidden && window.innerWidth < 800;
       contactSection.setAttribute("aria-modal", String(panel.inert));
@@ -905,6 +973,7 @@
       event.preventDefault();
       if (contactSubmitting) return;
       ensureActiveConversation();
+      updateSessionChoice();
       if (contactSection.hidden || conversationState.contactSubmitted) return;
       contactName.setCustomValidity(contactName.value.trim() ? "" : "Enter your name.");
       contactEmail.setCustomValidity("");
@@ -924,6 +993,7 @@
       touchConversation();
       const requestSessionId = sessionId;
       const requestVersion = conversationState.knowledgeVersion;
+      const requestGeneration = sessionGeneration;
       contactSubmitting = true;
       contactSubmit.disabled = true;
       contactSubmit.textContent = "Saving…";
@@ -943,20 +1013,23 @@
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
         });
         const data = await response.json();
-        if (sessionId !== requestSessionId || conversationState.knowledgeVersion !== requestVersion) return;
+        if (requestGeneration !== sessionGeneration || sessionId !== requestSessionId || conversationState.knowledgeVersion !== requestVersion) return;
         if (!response.ok || data.saved !== true) throw new Error(getErrorMessage(data));
         clearContactForm();
         conversationState.contactSubmitted = true;
         touchConversation();
         renderContactSection();
       } catch (error) {
-        if (sessionId !== requestSessionId || conversationState.knowledgeVersion !== requestVersion) return;
+        if (requestGeneration !== sessionGeneration || sessionId !== requestSessionId || conversationState.knowledgeVersion !== requestVersion) return;
         contactStatus.textContent = "Your details could not be saved. Please try again. " +
           (error.name === "TimeoutError" ? "The request timed out." : "");
       } finally {
-        contactSubmitting = false;
-        contactSubmit.disabled = false;
-        contactSubmit.textContent = "Request a follow-up";
+        if (requestGeneration === sessionGeneration) {
+          contactSubmitting = false;
+          contactSubmit.disabled = false;
+          contactSubmit.textContent = "Request a follow-up";
+          touchConversation();
+        }
       }
     }
 
@@ -1007,7 +1080,7 @@
         const contactButton = document.createElement("button");
         contactButton.type = "button";
         contactButton.className = "vl-ai-contact-open";
-        contactButton.textContent = "Open contact form";
+        contactButton.textContent = "Request a follow-up from our team";
         contactButton.setAttribute("aria-controls", "vl-ai-contact");
         contactButton.setAttribute("aria-haspopup", "dialog");
         contactButton.addEventListener("click", openContactWindow);
@@ -1125,8 +1198,8 @@
     }
 
     function setInputState(enabled) {
-      input.disabled = !enabled;
-      sendButton.disabled = !enabled;
+      input.disabled = !enabled || sessionPaused;
+      sendButton.disabled = !enabled || sessionPaused || rateLimitTimerId !== null;
     }
 
     function getRetryAfterSeconds(response, data) {
@@ -1172,7 +1245,7 @@
           window.clearInterval(rateLimitTimerId);
           rateLimitTimerId = null;
           sendButton.textContent = "Send";
-          sendButton.disabled = false;
+          setInputState(!chatRequestInFlight);
           focusInputWithoutScrolling();
           return;
         }
@@ -1262,207 +1335,240 @@
       return null;
     }
 
-    function rememberExchange(userMessage, assistantMessage) {
-      if (!assistantMessage) {
-        return;
-      }
-
-      conversationHistory.push(
-        {
-          role: "user",
-          content: userMessage
-        },
-        {
-          role: "assistant",
-          content: String(assistantMessage).slice(0, 4000)
-        }
-      );
-
-      conversationHistory = sanitizeHistory(conversationHistory);
-      conversationState.history = conversationHistory;
+    function rememberExchange(userMessage, response) {
+      if (!response.answer) return;
+      const user = {role: "user", content: userMessage};
+      const assistant = {role: "assistant", content: String(response.answer).slice(0, 4000)};
+      conversationHistory = sanitizeHistory(conversationHistory.concat(user, assistant));
+      conversationState.transcript = sanitizeTranscript(conversationState.transcript.concat(
+        user, Object.assign({}, assistant, {
+          request_contact: response.request_contact === true,
+          sources: response.sources,
+          inline_links: response.inline_links
+        })
+      ));
       touchConversation();
     }
 
-    function readConversationState() {
+    // Display history survives knowledge updates. Only `history` is sent to AI.
+    function sanitizeTranscript(rawMessages) {
+      if (!Array.isArray(rawMessages)) return [];
+      const result = [];
+      let chars = 0;
+      for (const entry of rawMessages.slice(-MAX_HISTORY_MESSAGES).reverse()) {
+        if (!entry || !["user", "assistant"].includes(entry.role) ||
+            typeof entry.content !== "string" || !entry.content.trim()) continue;
+        const content = entry.content.slice(0, entry.role === "user" ? 2000 : 4000);
+        if (chars + content.length > MAX_HISTORY_CHARS) break;
+        chars += content.length;
+        const message = {role: entry.role, content: content};
+        if (entry.role === "assistant") {
+          message.request_contact = entry.request_contact === true;
+          message.sources = (Array.isArray(entry.sources) ? entry.sources : []).slice(0, 3)
+            .filter(function (source) {
+              return source && typeof source.title === "string" && typeof source.url === "string";
+            }).map(function (source) {
+              return {title: source.title.slice(0, 300), url: source.url.slice(0, 2048)};
+            });
+          message.inline_links = (Array.isArray(entry.inline_links) ? entry.inline_links : []).slice(0, 100)
+            .filter(function (link) {
+              return link && Number.isInteger(link.start) && Number.isInteger(link.end) &&
+                typeof link.url === "string";
+            }).map(function (link) {
+              return {start: link.start, end: link.end, url: link.url.slice(0, 2048)};
+            });
+        }
+        result.push(message);
+      }
+      return result.reverse();
+    }
+
+    function renderConversation() {
+      messages.innerHTML = "";
+      if (!conversationState.transcript.length) addMessage("bot", "Hi! How can I help you today?", false);
+      conversationState.transcript.forEach(function (message) {
+        if (message.role === "user") {
+          addMessage("user", message.content, false);
+        } else {
+          addBotResponse({answer: message.content, request_contact: message.request_contact,
+            sources: message.sources, inline_links: message.inline_links}, false);
+        }
+      });
+      scrollToBottom();
+    }
+
+    function renderSessionNotice() {
+      const notices = {
+        expired: EXPIRED_SESSION_GREETING,
+        cleared: "This chat has been cleared from this browser. Follow-up requests already submitted to the clinic have not been deleted.",
+        knowledge: "Clinic information has been updated. Earlier messages remain here for reference; new answers use the latest information."
+      };
+      sessionNotice.textContent = notices[conversationState.notice] || "";
+      sessionNotice.hidden = !sessionNotice.textContent;
+    }
+
+    function readConversationState(initializing) {
       try {
         const rawState = localStorage.getItem(CONVERSATION_STORAGE_KEY);
-
-        if (!rawState) {
-          return { state: null, expired: false };
-        }
-
-        const parsedState = JSON.parse(rawState);
-
-        if (
-          !parsedState ||
-          typeof parsedState.sessionId !== "string" ||
-          typeof parsedState.lastActivityAt !== "number"
-        ) {
-          return { state: null, expired: false };
-        }
-
-        if (
-          Date.now() - parsedState.lastActivityAt >=
-          SESSION_IDLE_TIMEOUT_MS
-        ) {
+        if (!rawState) return {state: null, expired: false};
+        const parsed = JSON.parse(rawState);
+        if (!parsed || typeof parsed.sessionId !== "string" ||
+            !Number.isFinite(parsed.lastActivityAt)) return {state: null, expired: false};
+        if (Date.now() - parsed.lastActivityAt >= SESSION_IDLE_TIMEOUT_MS &&
+            (initializing || (!chatRequestInFlight && !contactSubmitting))) {
           localStorage.removeItem(CONVERSATION_STORAGE_KEY);
-          return { state: null, expired: true };
+          return {state: null, expired: true};
         }
-
-        return {
-          state: {
-            sessionId: parsedState.sessionId,
-            history: sanitizeHistory(parsedState.history),
-            knowledgeVersion: typeof parsedState.knowledgeVersion === "string"
-              ? parsedState.knowledgeVersion : null,
-            contactOffered: parsedState.contactOffered === true,
-            contactDismissed: parsedState.contactDismissed === true,
-            contactSubmitted: parsedState.contactSubmitted === true,
-            lastActivityAt: parsedState.lastActivityAt
-          },
-          expired: false
-        };
+        const transcript = sanitizeTranscript(Array.isArray(parsed.transcript) ? parsed.transcript : parsed.history);
+        if (!Array.isArray(parsed.transcript) &&
+            (parsed.contactOffered || parsed.contactDismissed || parsed.contactSubmitted)) {
+          const lastReply = transcript.slice().reverse().find(function (message) {
+            return message.role === "assistant";
+          });
+          if (lastReply) lastReply.request_contact = true;
+        }
+        return {state: {
+          sessionId: parsed.sessionId,
+          history: sanitizeHistory(parsed.history),
+          // Migrate the existing storage format without losing visible messages.
+          transcript: transcript,
+          knowledgeVersion: typeof parsed.knowledgeVersion === "string" ? parsed.knowledgeVersion : null,
+          contactOffered: parsed.contactOffered === true,
+          contactDismissed: parsed.contactDismissed === true,
+          contactSubmitted: parsed.contactSubmitted === true,
+          notice: ["expired", "cleared", "knowledge"].includes(parsed.notice) ? parsed.notice : null,
+          lastActivityAt: parsed.lastActivityAt
+        }, expired: false};
       } catch (error) {
-        return { state: null, expired: false };
+        return {state: null, expired: false, unavailable: true};
       }
     }
 
     function createConversationState() {
-      return {
-        sessionId: createSessionId(),
-        history: [],
-        knowledgeVersion: null,
-        lastActivityAt: Date.now()
-      };
+      return {sessionId: createSessionId(), history: [], transcript: [],
+        knowledgeVersion: null, lastActivityAt: Date.now()};
     }
 
     function applyConversationState(nextState) {
-      if (nextState.sessionId !== sessionId ||
-          nextState.knowledgeVersion !== conversationState.knowledgeVersion ||
-          nextState.contactSubmitted || nextState.contactDismissed) {
-        clearContactForm();
+      const sessionChanged = nextState.sessionId !== sessionId;
+      const knowledgeChanged = nextState.knowledgeVersion !== conversationState.knowledgeVersion;
+      const transcriptChanged = JSON.stringify(nextState.transcript) !== JSON.stringify(conversationState.transcript);
+      if (sessionChanged || knowledgeChanged ||
+          (nextState.contactSubmitted && !conversationState.contactSubmitted) ||
+          (nextState.contactDismissed && !conversationState.contactDismissed)) clearContactForm();
+      if (sessionChanged) {
+        sessionGeneration += 1;
+        if (activeChatController) activeChatController.abort();
+        activeChatController = null;
+        chatRequestInFlight = false;
+        contactSubmitting = false;
+        contactSubmit.disabled = false;
+        contactSubmit.textContent = "Request a follow-up";
+        input.value = "";
       }
       conversationState = nextState;
       sessionId = nextState.sessionId;
       conversationHistory = nextState.history;
-      renderContactSection();
+      if (sessionChanged || transcriptChanged) renderConversation();
+      updateSessionChoice();
+      renderSessionNotice();
+    }
+
+    function startNewConversation(notice) {
+      const next = createConversationState();
+      next.notice = notice || null;
+      applyConversationState(next);
+      saveConversationState();
+      renderConversation();
+      focusInputWithoutScrolling();
     }
 
     function resetKnowledgeConversation(version) {
+      const hadMessages = conversationState.transcript.length > 0;
       clearContactForm();
       conversationState.contactOffered = false;
       conversationHistory = [];
       conversationState.history = [];
       conversationState.knowledgeVersion = version;
-      shouldAnnounceExpiredSession = false;
-      messages.innerHTML = "";
-      addMessage("bot", "Hi! How can I help you today?");
+      if (hadMessages) conversationState.notice = "knowledge";
       saveConversationState();
+      renderSessionNotice();
       renderContactSection();
     }
 
     async function refreshKnowledge(signal) {
-      const response = await fetch(KNOWLEDGE_VERSION_URL, {
-        cache: "no-store",
-        signal: signal
-      });
+      const generation = sessionGeneration;
+      const response = await fetch(KNOWLEDGE_VERSION_URL, {cache: "no-store", signal: signal});
       if (!response.ok) throw new Error("Could not check knowledge version.");
       const data = await response.json();
       if (typeof data.knowledge_version !== "string" || !data.knowledge_version) {
         throw new Error("Missing knowledge version.");
       }
       ensureActiveConversation();
+      if (generation !== sessionGeneration) return;
       if (conversationState.knowledgeVersion !== data.knowledge_version) {
         resetKnowledgeConversation(data.knowledge_version);
       }
     }
 
     function ensureActiveConversation() {
-      const storedConversation = readConversationState();
-
-      if (storedConversation.state) {
-        const sessionChanged =
-          storedConversation.state.sessionId !== sessionId;
-        const knowledgeChanged =
-          storedConversation.state.knowledgeVersion !== conversationState.knowledgeVersion;
-
-        applyConversationState(storedConversation.state);
-
-        if (knowledgeChanged) {
-          messages.innerHTML = "";
-          addMessage("bot", "Hi! How can I help you today?");
-          shouldAnnounceExpiredSession = false;
-        } else if (sessionChanged) {
-          shouldAnnounceExpiredSession = true;
-        }
-
+      const stored = readConversationState();
+      if (stored.unavailable) return;
+      if (stored.state) {
+        applyConversationState(stored.state);
         return;
       }
-
-      applyConversationState(createConversationState());
-      shouldAnnounceExpiredSession = true;
+      const next = createConversationState();
+      if (stored.expired) next.notice = "expired";
+      applyConversationState(next);
       saveConversationState();
     }
 
-    function announceExpiredSessionIfNeeded() {
-      if (!shouldAnnounceExpiredSession) {
-        return;
-      }
+    function updateSessionChoice() {
+      sessionPaused = !chatRequestInFlight && !contactSubmitting &&
+        conversationState.transcript.length > 0 &&
+        Date.now() - conversationState.lastActivityAt >= SESSION_PAUSE_TIMEOUT_MS;
+      sessionChoice.hidden = !sessionPaused;
+      setInputState(!chatRequestInFlight);
+      renderContactSection();
+    }
 
-      messages.innerHTML = "";
-      addMessage("bot", EXPIRED_SESSION_GREETING);
-      shouldAnnounceExpiredSession = false;
+    function recordInputActivity() {
+      ensureActiveConversation();
+      updateSessionChoice();
+      if (!sessionPaused) touchConversation();
     }
 
     function touchConversation() {
       conversationState.lastActivityAt = Date.now();
       conversationState.history = conversationHistory;
+      updateSessionChoice();
       saveConversationState();
     }
 
     function saveConversationState() {
       try {
-        localStorage.setItem(
-          CONVERSATION_STORAGE_KEY,
-          JSON.stringify(conversationState)
-        );
-        scheduleConversationExpiration();
+        localStorage.setItem(CONVERSATION_STORAGE_KEY, JSON.stringify(conversationState));
       } catch (error) {
         console.error("Could not save conversation state", error);
       }
+      scheduleConversationExpiration();
     }
 
     function scheduleConversationExpiration() {
-      if (conversationExpiryTimerId !== null) {
-        window.clearTimeout(conversationExpiryTimerId);
-      }
-
-      const remainingTime = Math.max(
-        0,
-        conversationState.lastActivityAt +
-          SESSION_IDLE_TIMEOUT_MS -
-          Date.now()
-      );
-
+      if (conversationExpiryTimerId !== null) window.clearTimeout(conversationExpiryTimerId);
+      const idle = Date.now() - conversationState.lastActivityAt;
+      const nextDeadline = conversationState.transcript.length && idle < SESSION_PAUSE_TIMEOUT_MS
+        ? SESSION_PAUSE_TIMEOUT_MS : SESSION_IDLE_TIMEOUT_MS;
       conversationExpiryTimerId = window.setTimeout(function () {
-        const storedConversation = readConversationState();
-
-        if (storedConversation.state) {
-          applyConversationState(storedConversation.state);
-          scheduleConversationExpiration();
+        if (chatRequestInFlight || contactSubmitting) {
+          touchConversation();
           return;
         }
-
-        conversationHistory = [];
-        conversationState.history = [];
-        conversationState.contactOffered = false;
-        conversationState.contactSubmitted = false;
-        clearContactForm();
-        renderContactSection();
-        scrollToBottom();
-        shouldAnnounceExpiredSession = true;
-        conversationExpiryTimerId = null;
-      }, remainingTime + 50);
+        ensureActiveConversation();
+        updateSessionChoice();
+        scheduleConversationExpiration();
+      }, Math.max(0, nextDeadline - idle) + 50);
     }
 
     function sanitizeHistory(rawHistory) {

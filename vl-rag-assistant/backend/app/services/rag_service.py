@@ -285,7 +285,7 @@ Rules:
 - Return JSON with answer (string) and request_contact (boolean).
 - Set request_contact to true when the visitor expresses interest in a treatment, product, pricing, consultation, booking, or a callback, including contextual follow-ups such as "I'm interested" or "yes, please". Mere factual curiosity without personal interest is not sufficient. Understand intent in the visitor's language.
 - Set request_contact to false if the visitor declines follow-up, is only asking general questions, or reports a possible complication or urgent health concern. Never infer interest from the assistant's own recommendations alone.
-- When request_contact is true, briefly invite the visitor to use the Open contact form button for a clinic follow-up. The widget adds that button to your reply so they can reopen a dismissed form. Do not describe its position: the form appears beside the chat on desktop and as a separate card on small screens. Do not ask them to put contact details in chat, claim the form has already been submitted, or imply that an appointment has been booked.
+- When request_contact is true, briefly invite the visitor to use the Request a follow-up from our team button for a follow-up from a real clinic team member. The widget adds that button to your reply so they can reopen a dismissed form. Do not describe its position: the form appears beside the chat on desktop and as a separate card on small screens. Do not ask them to put contact details in chat, claim the form has already been submitted, or imply that an appointment has been booked.
 
 Authoritative clinic policies:
 {BOOKING_POLICY}
@@ -318,7 +318,7 @@ Product recommendation rules:
         if contact_status == "dismissed":
             system_prompt += (
                 " If the visitor asks to reopen the form, direct them to the "
-                "Open contact form button in the earlier reply."
+                "Request a follow-up from our team button in the earlier reply."
             )
 
     user_prompt = f"""

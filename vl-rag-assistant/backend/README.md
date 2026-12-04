@@ -28,13 +28,16 @@ explicit consent to share contact details and a conversation summary. Existing
 sections and the chat window retain their dimensions. The contact card scrolls
 independently when needed. Dismissing or successfully submitting the form stops
 further automatic invitations for that session. Each interested reply includes
-an **Open contact form** button, which remains usable after dismissal or the
-five-minute inactivity timeout. Reopening a submitted request displays its
-confirmation without submitting it again. Unsubmitted contact fields are cleared
-when the conversation expires or its knowledge version changes; they are not
-saved in browser storage. Reopening after session expiry starts a fresh session;
-it does not restore expired history. If the visitor submits immediately, staff
-receive a follow-up request noting that conversation context is unavailable.
+an **Request a follow-up from our team** button. This requests contact from a real
+clinic team member; it does not start a live chat. The button remains usable after
+dismissal, page refresh, or a 30-minute pause. Clicking it resumes a paused
+consultation and reopens the form without another chat request. Reopening a
+submitted request displays its confirmation without submitting it again.
+Unsubmitted contact fields are cleared when the conversation expires, the visitor
+starts or clears a chat, or its knowledge version changes; they are not saved in
+browser storage. Clearing local chat data does not delete previously submitted
+follow-up records. After a knowledge update, a submission without current chat
+context notes that the previous conversation context is unavailable.
 
 `POST /follow-ups` validates and rate-limits submissions, generates a bounded
 staff summary, and saves the contact, session ID, summary, creation time, and
@@ -267,15 +270,30 @@ into standalone retrieval queries using the active session, then uses the full
 bounded history for answer generation. Clinic facts remain grounded in the
 booking policy and retrieved website content.
 
-The website widget stores this bounded conversation state in browser storage so
-open tabs share the same active session. Five minutes without opening or using
-the assistant expires and removes that state. On the next interaction, the
-widget explicitly tells the user that a new conversation has started.
+The website widget stores bounded AI context and a separate bounded display
+transcript in browser storage so open tabs share the same active session.
+The transcript restores messages, sources, inline links, and follow-up buttons
+after closing the widget, navigating, or refreshing the page. Each message list
+is limited to 60 messages and 60,000 text characters; metadata is also bounded.
+
+After 30 minutes of inactivity, the widget retains messages and unsubmitted
+contact drafts but asks the visitor to **Continue consultation** or **Start new
+consultation**. Simply opening or reloading a paused chat does not resume it.
+Typing in chat or the contact form renews activity while the consultation is
+active. Pending chat and contact requests defer automatic pause and cleanup.
+After 24 hours of inactivity, local history, transcript, drafts, and old follow-up
+buttons are cleared. The next opening explains the cleanup and clarifies that
+submitted follow-up records remain with the clinic. **New chat** and **Clear
+chat** immediately start an empty session and clear local drafts; old in-flight
+answers cannot repopulate it. These controls do not delete backend records.
 
 Conversations are tied to the current knowledge version. The widget checks
 `/knowledge/version` when opened and before sending each question. A published
 upload, replacement, webpage refresh, or removal automatically clears previous
-conversation context on the next interaction. The backend also discards history
+AI conversation context on the next interaction. The visible transcript remains,
+with a notice that new answers use the latest information. Earlier replies are
+kept only for reference and are not supplied as AI context or follow-up summary
+input after the update. The backend also discards history
 with an outdated or missing version and rechecks before returning an answer.
 Unchanged knowledge preserves normal follow-up context. Existing browser history
 without a knowledge version is cleared on its first check.
