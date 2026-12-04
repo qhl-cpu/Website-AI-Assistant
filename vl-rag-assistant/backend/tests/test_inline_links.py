@@ -81,7 +81,9 @@ class InlineLinkTests(unittest.TestCase):
             patch("app.main.current_knowledge_version", return_value="current-version"),
             patch("app.services.vector_store.get_qdrant_client") as get_client,
             patch("app.services.rag_service.search_chunks", return_value=[{"chunk": campaign, "score": 0.8}]),
-            patch("app.services.rag_service.generate_answer", return_value=answer),
+            patch("app.services.rag_service.generate_answer", return_value={
+                "answer": answer, "request_contact": False,
+            }),
         ):
             client = get_client.return_value
             client.scroll.side_effect = [

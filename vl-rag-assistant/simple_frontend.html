@@ -12,44 +12,76 @@
     <span class="vl-ai-toggle-text">Ask VL</span>
   </button>
 
-  <!-- Chat Window -->
-  <div
-    id="vl-ai-panel"
-    role="dialog"
-    aria-labelledby="vl-ai-title"
-    aria-hidden="true"
-  >
-    <div class="vl-ai-header">
-      <div>
-        <div id="vl-ai-title" class="vl-ai-title">Vancouver Laser Assistant</div>
-        <div class="vl-ai-subtitle">Ask about treatments, concerns, and booking.</div>
+  <div id="vl-ai-windows">
+    <section id="vl-ai-contact" role="dialog" aria-labelledby="vl-ai-contact-title" hidden>
+      <div class="vl-ai-contact-heading">
+        <h2 id="vl-ai-contact-title">Let’s help you take the next step</h2>
+        <button id="vl-ai-contact-dismiss" type="button" aria-label="Dismiss contact form and return to chat">
+          <span class="vl-ai-contact-back">← Back to chat</span><span class="vl-ai-contact-x" aria-hidden="true">×</span>
+        </button>
+      </div>
+      <form id="vl-ai-contact-form">
+        <p>Leave your details and our team can follow up. Email or phone is required.</p>
+        <label for="vl-ai-contact-name">Name</label>
+        <input id="vl-ai-contact-name" type="text" autocomplete="name" maxlength="120" required />
+        <div class="vl-ai-contact-fields">
+          <div>
+            <label for="vl-ai-contact-email">Email</label>
+            <input id="vl-ai-contact-email" type="email" autocomplete="email" maxlength="254" />
+          </div>
+          <div>
+            <label for="vl-ai-contact-phone">Phone</label>
+            <input id="vl-ai-contact-phone" type="tel" autocomplete="tel" maxlength="40" />
+          </div>
+        </div>
+        <label class="vl-ai-contact-consent" for="vl-ai-contact-consent">
+          <input id="vl-ai-contact-consent" type="checkbox" required />
+          <span>I agree to share my contact details and a summary of this chat with the clinic for follow-up.</span>
+        </label>
+        <button id="vl-ai-contact-submit" type="submit">Request a follow-up</button>
+      </form>
+      <p id="vl-ai-contact-status" role="status" aria-live="polite"></p>
+    </section>
+
+    <!-- Chat Window -->
+    <div
+      id="vl-ai-panel"
+      role="dialog"
+      aria-labelledby="vl-ai-title"
+      aria-hidden="true"
+    >
+      <div class="vl-ai-header">
+        <div>
+          <div id="vl-ai-title" class="vl-ai-title">Vancouver Laser Assistant</div>
+          <div class="vl-ai-subtitle">Ask about treatments, concerns, and booking.</div>
+        </div>
+
+        <button id="vl-ai-close" aria-label="Close chat">×</button>
       </div>
 
-      <button id="vl-ai-close" aria-label="Close chat">×</button>
-    </div>
-
-    <div id="vl-ai-messages" role="log" aria-live="polite">
-      <div class="vl-ai-message vl-ai-message-bot">
-        <div class="vl-ai-bubble">Hi! How can I help you today?</div>
+      <div id="vl-ai-messages" role="log" aria-live="polite">
+        <div class="vl-ai-message vl-ai-message-bot">
+          <div class="vl-ai-bubble">Hi! How can I help you today?</div>
+        </div>
       </div>
-    </div>
 
-    <div class="vl-ai-disclaimer">
-      General information only—not medical advice. Please do not share sensitive
-      health information.
-    </div>
+      <div class="vl-ai-disclaimer">
+        General information only—not medical advice. Please do not share sensitive
+        health information.
+      </div>
 
-    <form id="vl-ai-form">
-      <input
-        id="vl-ai-input"
-        type="text"
-        placeholder="Ask a question..."
-        autocomplete="off"
-        maxlength="2000"
-        aria-label="Ask the Vancouver Laser Assistant a question"
-      />
-      <button id="vl-ai-send" type="submit">Send</button>
-    </form>
+      <form id="vl-ai-form">
+        <input
+          id="vl-ai-input"
+          type="text"
+          placeholder="Ask a question..."
+          autocomplete="off"
+          maxlength="2000"
+          aria-label="Ask the Vancouver Laser Assistant a question"
+        />
+        <button id="vl-ai-send" type="submit">Send</button>
+      </form>
+    </div>
   </div>
 </div>
 
@@ -110,10 +142,30 @@
     line-height: 1;
   }
 
-  #vl-ai-panel {
+  #vl-ai-windows {
     position: absolute;
     right: 0;
     bottom: 76px;
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    opacity: 0;
+    transform: translateY(18px) scale(0.96);
+    transform-origin: bottom right;
+    pointer-events: none;
+    visibility: hidden;
+    transition: opacity 0.25s ease, transform 0.25s ease, visibility 0.25s ease;
+  }
+
+  #vl-ai-windows.vl-ai-open {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    pointer-events: auto;
+    visibility: visible;
+  }
+
+  #vl-ai-panel {
+    flex-shrink: 0;
     width: 390px;
     max-width: calc(100vw - 32px);
     height: 560px;
@@ -125,16 +177,6 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    opacity: 0;
-    transform: translateY(18px) scale(0.96);
-    pointer-events: none;
-    transition: opacity 0.25s ease, transform 0.25s ease;
-  }
-
-  #vl-ai-panel.vl-ai-open {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-    pointer-events: auto;
   }
 
   .vl-ai-header {
@@ -257,6 +299,28 @@
     text-decoration: underline;
   }
 
+  #vl-ai-widget .vl-ai-contact-open {
+    display: block;
+    margin-top: 12px;
+    padding: 10px 14px;
+    border: 1px solid var(--vl-ai-border);
+    border-radius: 999px;
+    background: var(--vl-ai-cream);
+    color: var(--vl-ai-black);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  #vl-ai-widget .vl-ai-contact-open:hover {
+    background: #f7ead8;
+  }
+
+  #vl-ai-widget .vl-ai-contact-open:focus-visible {
+    outline: 2px solid var(--vl-ai-gold-dark);
+    outline-offset: 3px;
+  }
+
   .vl-ai-typing {
     display: inline-flex;
     align-items: center;
@@ -309,6 +373,152 @@
     line-height: 1.4;
   }
 
+  #vl-ai-widget [hidden] {
+    display: none !important;
+  }
+
+  #vl-ai-contact {
+    box-sizing: border-box;
+    flex-shrink: 0;
+    width: 320px;
+    max-height: min(562px, calc(100vh - 118px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 20px;
+    background: var(--vl-ai-cream);
+    border: 1px solid var(--vl-ai-border);
+    border-radius: 24px;
+    box-shadow: var(--vl-ai-shadow);
+    color: var(--vl-ai-black);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  .vl-ai-contact-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  #vl-ai-contact-title {
+    margin: 0;
+    color: var(--vl-ai-black);
+    font-size: 15px;
+    line-height: 1.3;
+  }
+
+  #vl-ai-contact-dismiss {
+    border: 0;
+    padding: 0 4px;
+    background: transparent;
+    color: var(--vl-ai-gray);
+    font-size: 24px;
+    cursor: pointer;
+  }
+
+  .vl-ai-contact-back {
+    display: none;
+  }
+
+  #vl-ai-contact-form p {
+    margin: 8px 0 10px;
+  }
+
+  #vl-ai-contact-form label {
+    display: block;
+    margin: 8px 0 4px;
+  }
+
+  #vl-ai-contact-form input:not([type="checkbox"]) {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    border: 1px solid var(--vl-ai-border);
+    border-radius: 8px;
+    padding: 9px 10px;
+    background: #ffffff;
+    color: var(--vl-ai-black);
+    font: inherit;
+    font-size: 16px;
+  }
+
+  .vl-ai-contact-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  #vl-ai-contact-form .vl-ai-contact-consent {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    margin: 12px 0;
+  }
+
+  #vl-ai-contact-consent {
+    flex-shrink: 0;
+    margin: 2px 0 0;
+    accent-color: var(--vl-ai-gold-dark);
+  }
+
+  #vl-ai-contact-submit {
+    width: 100%;
+    border: 0;
+    border-radius: 999px;
+    padding: 11px 14px;
+    background: var(--vl-ai-black);
+    color: #ffffff;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  #vl-ai-contact-submit:disabled {
+    opacity: 0.55;
+    cursor: wait;
+  }
+
+  #vl-ai-contact-status {
+    margin: 8px 0 0;
+    overflow-wrap: anywhere;
+  }
+
+  #vl-ai-contact-status:empty {
+    display: none;
+  }
+
+  /* A separate card overlays the chat when there is no room beside it. */
+  @media (max-width: 799px) {
+    #vl-ai-contact {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      width: 100%;
+      max-height: 100%;
+    }
+
+    .vl-ai-contact-heading {
+      position: sticky;
+      top: -20px;
+      z-index: 1;
+      margin: -20px -20px 0;
+      padding: 16px 20px;
+      background: var(--vl-ai-cream);
+      border-bottom: 1px solid var(--vl-ai-border);
+    }
+
+    .vl-ai-contact-back {
+      display: inline;
+      white-space: nowrap;
+      font-size: 12px;
+    }
+
+    .vl-ai-contact-x {
+      display: none;
+    }
+  }
+
   #vl-ai-input {
     flex: 1;
     min-width: 0;
@@ -355,10 +565,13 @@
       bottom: 16px;
     }
 
+    #vl-ai-windows {
+      bottom: 72px;
+    }
+
     #vl-ai-panel {
       width: calc(100vw - 32px);
       height: 70vh;
-      bottom: 72px;
       border-radius: 24px;
     }
 
@@ -382,6 +595,7 @@
       ? "http://127.0.0.1:8000/chat"
       : "https://vancouver-laser-api.yellowdesert-40ea49d6.westus2.azurecontainerapps.io/chat";
     const KNOWLEDGE_VERSION_URL = API_URL.replace(/\/chat$/, "/knowledge/version");
+    const FOLLOW_UP_URL = API_URL.replace(/\/chat$/, "/follow-ups");
     const REQUEST_TIMEOUT_MS = 45000;
     const SESSION_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
     const MAX_HISTORY_MESSAGES = 60;
@@ -393,10 +607,20 @@
     const toggleButton = document.getElementById("vl-ai-toggle");
     const closeButton = document.getElementById("vl-ai-close");
     const panel = document.getElementById("vl-ai-panel");
+    const windows = document.getElementById("vl-ai-windows");
     const form = document.getElementById("vl-ai-form");
     const input = document.getElementById("vl-ai-input");
     const sendButton = document.getElementById("vl-ai-send");
     const messages = document.getElementById("vl-ai-messages");
+    const contactSection = document.getElementById("vl-ai-contact");
+    const contactForm = document.getElementById("vl-ai-contact-form");
+    const contactName = document.getElementById("vl-ai-contact-name");
+    const contactEmail = document.getElementById("vl-ai-contact-email");
+    const contactPhone = document.getElementById("vl-ai-contact-phone");
+    const contactConsent = document.getElementById("vl-ai-contact-consent");
+    const contactSubmit = document.getElementById("vl-ai-contact-submit");
+    const contactStatus = document.getElementById("vl-ai-contact-status");
+    let contactSubmitting = false;
 
     const initialConversation = readConversationState();
     let conversationState =
@@ -406,6 +630,25 @@
     let shouldAnnounceExpiredSession = initialConversation.expired;
     let conversationExpiryTimerId = null;
     let rateLimitTimerId = null;
+
+    renderContactSection();
+    window.addEventListener("resize", renderContactSection);
+    contactForm.addEventListener("input", function () {
+      ensureActiveConversation();
+      touchConversation();
+      contactName.setCustomValidity("");
+      contactEmail.setCustomValidity("");
+      contactPhone.setCustomValidity("");
+    });
+    document.getElementById("vl-ai-contact-dismiss").addEventListener("click", function () {
+      conversationState.contactDismissed = true;
+      clearContactForm();
+      touchConversation();
+      renderContactSection();
+      focusInputWithoutScrolling();
+      scrollToBottom();
+    });
+    contactForm.addEventListener("submit", submitContact);
 
     if (!initialConversation.state) {
       saveConversationState();
@@ -424,6 +667,9 @@
         conversationHistory = [];
         conversationState.history = [];
         shouldAnnounceExpiredSession = true;
+        clearContactForm();
+        contactSection.hidden = true;
+        panel.inert = false;
         return;
       }
 
@@ -494,6 +740,8 @@
           body: JSON.stringify({
             message: userMessage,
             session_id: sessionId,
+            contact_status: conversationState.contactSubmitted ? "submitted" :
+              conversationState.contactDismissed ? "dismissed" : "available",
             history: conversationHistory,
             knowledge_version: requestKnowledgeVersion
           }),
@@ -541,6 +789,9 @@
           });
         }
         rememberExchange(userMessage, data.answer);
+        conversationState.contactOffered = data.request_contact === true;
+        saveConversationState();
+        renderContactSection();
       } catch (error) {
         if (requestSessionId !== null &&
             (sessionId !== requestSessionId ||
@@ -587,11 +838,15 @@
       announceExpiredSessionIfNeeded();
       touchConversation();
 
-      panel.classList.add("vl-ai-open");
+      windows.classList.add("vl-ai-open");
       panel.setAttribute("aria-hidden", "false");
       toggleButton.setAttribute("aria-expanded", "true");
       setTimeout(function () {
-        input.focus();
+        if (!contactSection.hidden && window.innerWidth < 800) {
+          (contactForm.hidden ? document.getElementById("vl-ai-contact-dismiss") : contactName).focus();
+        } else {
+          input.focus();
+        }
       }, 200);
 
       try {
@@ -603,9 +858,106 @@
     }
 
     function closePanel() {
-      panel.classList.remove("vl-ai-open");
+      windows.classList.remove("vl-ai-open");
       panel.setAttribute("aria-hidden", "true");
       toggleButton.setAttribute("aria-expanded", "false");
+    }
+
+    function clearContactForm() {
+      contactForm.reset();
+      contactName.setCustomValidity("");
+      contactEmail.setCustomValidity("");
+      contactPhone.setCustomValidity("");
+      contactStatus.textContent = "";
+    }
+
+    function openContactWindow() {
+      ensureActiveConversation();
+      const expired = shouldAnnounceExpiredSession;
+      announceExpiredSessionIfNeeded();
+      if (expired) {
+        // Keep a current action in the new chat, without restoring expired history.
+        addBotResponse({
+          answer: "You can still request a clinic follow-up using the contact form.",
+          request_contact: true
+        });
+      }
+      conversationState.contactOffered = true;
+      conversationState.contactDismissed = false;
+      touchConversation();
+      renderContactSection();
+      (contactForm.hidden ? document.getElementById("vl-ai-contact-dismiss") : contactName)
+        .focus({preventScroll: true});
+    }
+
+    function renderContactSection() {
+      contactSection.hidden = conversationState.contactDismissed ||
+        !(conversationState.contactOffered || conversationState.contactSubmitted);
+      panel.inert = !contactSection.hidden && window.innerWidth < 800;
+      contactSection.setAttribute("aria-modal", String(panel.inert));
+      contactForm.hidden = conversationState.contactSubmitted === true;
+      if (conversationState.contactSubmitted) {
+        contactStatus.textContent = "Thank you! Your details have been saved for our team to follow up.";
+      }
+    }
+
+    async function submitContact(event) {
+      event.preventDefault();
+      if (contactSubmitting) return;
+      ensureActiveConversation();
+      if (contactSection.hidden || conversationState.contactSubmitted) return;
+      contactName.setCustomValidity(contactName.value.trim() ? "" : "Enter your name.");
+      contactEmail.setCustomValidity("");
+      contactPhone.setCustomValidity("");
+      if (!contactEmail.value.trim() && !contactPhone.value.trim()) {
+        contactEmail.setCustomValidity("Enter an email address or phone number.");
+      }
+      if (contactEmail.value.trim() && !/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(contactEmail.value.trim())) {
+        contactEmail.setCustomValidity("Enter a valid email address.");
+      }
+      const phone = contactPhone.value.trim();
+      if (phone && (!/^\+?[0-9\s().-]+$/.test(phone) ||
+          phone.replace(/\D/g, "").length < 7 || phone.replace(/\D/g, "").length > 15)) {
+        contactPhone.setCustomValidity("Enter a valid phone number with 7 to 15 digits.");
+      }
+      if (!contactForm.reportValidity()) return;
+      touchConversation();
+      const requestSessionId = sessionId;
+      const requestVersion = conversationState.knowledgeVersion;
+      contactSubmitting = true;
+      contactSubmit.disabled = true;
+      contactSubmit.textContent = "Saving…";
+      contactStatus.textContent = "";
+      try {
+        const response = await fetch(FOLLOW_UP_URL, {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({
+            session_id: requestSessionId,
+            name: contactName.value.trim(),
+            email: contactEmail.value.trim(),
+            phone: phone,
+            consent: contactConsent.checked,
+            history: conversationHistory
+          }),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+        });
+        const data = await response.json();
+        if (sessionId !== requestSessionId || conversationState.knowledgeVersion !== requestVersion) return;
+        if (!response.ok || data.saved !== true) throw new Error(getErrorMessage(data));
+        clearContactForm();
+        conversationState.contactSubmitted = true;
+        touchConversation();
+        renderContactSection();
+      } catch (error) {
+        if (sessionId !== requestSessionId || conversationState.knowledgeVersion !== requestVersion) return;
+        contactStatus.textContent = "Your details could not be saved. Please try again. " +
+          (error.name === "TimeoutError" ? "The request timed out." : "");
+      } finally {
+        contactSubmitting = false;
+        contactSubmit.disabled = false;
+        contactSubmit.textContent = "Request a follow-up";
+      }
     }
 
     function addMessage(sender, text, shouldScroll) {
@@ -650,6 +1002,17 @@
       const bubble = document.createElement("div");
       bubble.className = "vl-ai-bubble";
       appendLinkedAnswer(bubble, String(answer), data.inline_links);
+
+      if (data.request_contact === true) {
+        const contactButton = document.createElement("button");
+        contactButton.type = "button";
+        contactButton.className = "vl-ai-contact-open";
+        contactButton.textContent = "Open contact form";
+        contactButton.setAttribute("aria-controls", "vl-ai-contact");
+        contactButton.setAttribute("aria-haspopup", "dialog");
+        contactButton.addEventListener("click", openContactWindow);
+        bubble.appendChild(contactButton);
+      }
 
       if (Array.isArray(data.sources) && data.sources.length > 0) {
         const sourcesBox = document.createElement("div");
@@ -952,6 +1315,9 @@
             history: sanitizeHistory(parsedState.history),
             knowledgeVersion: typeof parsedState.knowledgeVersion === "string"
               ? parsedState.knowledgeVersion : null,
+            contactOffered: parsedState.contactOffered === true,
+            contactDismissed: parsedState.contactDismissed === true,
+            contactSubmitted: parsedState.contactSubmitted === true,
             lastActivityAt: parsedState.lastActivityAt
           },
           expired: false
@@ -971,12 +1337,20 @@
     }
 
     function applyConversationState(nextState) {
+      if (nextState.sessionId !== sessionId ||
+          nextState.knowledgeVersion !== conversationState.knowledgeVersion ||
+          nextState.contactSubmitted || nextState.contactDismissed) {
+        clearContactForm();
+      }
       conversationState = nextState;
       sessionId = nextState.sessionId;
       conversationHistory = nextState.history;
+      renderContactSection();
     }
 
     function resetKnowledgeConversation(version) {
+      clearContactForm();
+      conversationState.contactOffered = false;
       conversationHistory = [];
       conversationState.history = [];
       conversationState.knowledgeVersion = version;
@@ -984,6 +1358,7 @@
       messages.innerHTML = "";
       addMessage("bot", "Hi! How can I help you today?");
       saveConversationState();
+      renderContactSection();
     }
 
     async function refreshKnowledge(signal) {
@@ -1080,6 +1455,11 @@
 
         conversationHistory = [];
         conversationState.history = [];
+        conversationState.contactOffered = false;
+        conversationState.contactSubmitted = false;
+        clearContactForm();
+        renderContactSection();
+        scrollToBottom();
         shouldAnnounceExpiredSession = true;
         conversationExpiryTimerId = null;
       }, remainingTime + 50);

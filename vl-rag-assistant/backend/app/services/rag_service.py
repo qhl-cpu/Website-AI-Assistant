@@ -2,6 +2,7 @@ import logging
 import re
 
 from openai import OpenAI
+from pydantic import BaseModel, ConfigDict, StrictBool
 
 from app.core.config import (
     CHAT_MODEL,
@@ -23,6 +24,12 @@ from app.services.vector_store import is_eleven_eleven_campaign, search_qdrant
 
 client = OpenAI()
 logger = logging.getLogger(__name__)
+
+
+class GeneratedAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    answer: str
+    request_contact: StrictBool
 
 
 MAX_RETRIEVAL_CHARS_PER_MESSAGE = 800
@@ -245,8 +252,8 @@ def generate_answer(
     question: str,
     context: str,
     history: list[dict] | None = None,
-    *, internal: bool = False,
-) -> str:
+    *, internal: bool = False, contact_status: str = "available",
+) -> dict:
     """
     Generate an answer grounded in clinic policies, product facts, and website context.
     """
@@ -275,6 +282,10 @@ Rules:
 - Keep public discounts, member/pass-holder discounts, and daily featured offers separate. Attach each percentage to its stated eligibility and timing; an "up to" headline or Daily Drop discount does not apply to every treatment or customer.
 - Do not include source IDs or inline citation markers such as [S1] or [S2] in the answer. Sources are displayed separately after the answer.
 - Write page, treatment, and concern names as plain text. The widget links recognized names automatically.
+- Return JSON with answer (string) and request_contact (boolean).
+- Set request_contact to true when the visitor expresses interest in a treatment, product, pricing, consultation, booking, or a callback, including contextual follow-ups such as "I'm interested" or "yes, please". Mere factual curiosity without personal interest is not sufficient. Understand intent in the visitor's language.
+- Set request_contact to false if the visitor declines follow-up, is only asking general questions, or reports a possible complication or urgent health concern. Never infer interest from the assistant's own recommendations alone.
+- When request_contact is true, briefly invite the visitor to use the Open contact form button for a clinic follow-up. The widget adds that button to your reply so they can reopen a dismissed form. Do not describe its position: the form appears beside the chat on desktop and as a separate card on small screens. Do not ask them to put contact details in chat, claim the form has already been submitted, or imply that an appointment has been booked.
 
 Authoritative clinic policies:
 {BOOKING_POLICY}
@@ -295,7 +306,20 @@ Product recommendation rules:
             "general public copy. If sources conflict or do not establish which rule "
             "applies, explain the conflict instead of inventing a policy. Keep clinical "
             "safety and the authoritative clinic policies above. Answer in the user's language."
+            " Always set request_contact to false for this employee assistant and do not offer a contact form."
         )
+
+    if contact_status != "available":
+        system_prompt += (
+            f"\nThe contact form is {contact_status} for this session. "
+            "Set request_contact to false. Do not ask for contact details or "
+            "offer the form again; continue answering the visitor's questions."
+        )
+        if contact_status == "dismissed":
+            system_prompt += (
+                " If the visitor asks to reopen the form, direct them to the "
+                "Open contact form button in the earlier reply."
+            )
 
     user_prompt = f"""
 User question:
@@ -328,17 +352,26 @@ Answer the user's question using the authoritative clinic policies, clinic-provi
         model=CHAT_MODEL,
         messages=messages,
         temperature=0.2,
+        response_format={
+            "type": "json_schema",
+            "json_schema": {
+                "name": "clinic_answer", "strict": True,
+                "schema": GeneratedAnswer.model_json_schema(),
+            },
+        },
     )
 
-    return remove_inline_source_labels(
-        response.choices[0].message.content
-    )
+    reply = GeneratedAnswer.model_validate_json(response.choices[0].message.content)
+    return {
+        "answer": remove_inline_source_labels(reply.answer),
+        "request_contact": False if internal or contact_status != "available" else reply.request_contact,
+    }
 
 
 def answer_question(
     question: str,
     history: list[dict] | None = None,
-    *, internal: bool = False,
+    *, internal: bool = False, contact_status: str = "available",
 ) -> dict:
     """Generate a grounded answer with supporting sources and inline links.
 
@@ -368,8 +401,11 @@ def answer_question(
         retrieval_query = build_retrieval_query(question, history)
     results = (search_internal_chunks if internal else search_chunks)(retrieval_query, top_k=TOP_K)
     context, sources = build_context(results)
-    answer = (generate_answer(question, context, history, internal=True) if internal
-              else generate_answer(question, context, history))
+    options = {"internal": True} if internal else {}
+    if contact_status != "available":
+        options["contact_status"] = contact_status
+    reply = generate_answer(question, context, history, **options)
+    answer = reply["answer"]
 
     # Both UIs render source URLs as links; the simple widget shows only three.
     # Keep the product link visible when the answer actually mentions its URL,
@@ -387,6 +423,7 @@ def answer_question(
 
     return {
         "answer": answer,
+        "request_contact": reply["request_contact"],
         "sources": sources,
         "inline_links": find_inline_links(answer, (result["chunk"] for result in results)),
     }

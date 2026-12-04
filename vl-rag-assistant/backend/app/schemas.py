@@ -1,3 +1,4 @@
+import re
 from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -35,6 +36,7 @@ class ChatRequest(BaseModel):
 
     # Optional ID for tracking one conversation session.
     session_id: Optional[str] = Field(default=None, max_length=128)
+    contact_status: Literal["available", "dismissed", "submitted"] = "available"
 
     # Knowledge revision used to produce the supplied conversation history.
     knowledge_version: Optional[str] = Field(default=None, max_length=64)
@@ -105,6 +107,51 @@ class ChatResponse(BaseModel):
     inline_links: List[InlineLink] = Field(default_factory=list)
     knowledge_version: Optional[str] = None
     history_reset: bool = False
+    request_contact: bool = False
+
+
+class FollowUpRequest(BaseModel):
+    session_id: str = Field(min_length=1, max_length=128)
+    name: str = Field(min_length=1, max_length=120)
+    email: str = Field(default="", max_length=254)
+    phone: str = Field(default="", max_length=40)
+    consent: Literal[True]
+    # A visitor can reopen the form after the previous conversation expires.
+    history: List[ChatMessage] = Field(default_factory=list, max_length=MAX_CHAT_HISTORY_MESSAGES)
+
+    @field_validator("session_id", "name", "email", "phone", mode="before")
+    @classmethod
+    def trim_fields(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        if value and not re.fullmatch(r"[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+", value):
+            raise ValueError("Enter a valid email address.")
+        return value
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: str) -> str:
+        if value and (not re.fullmatch(r"\+?[0-9\s().-]+", value)
+                      or not 7 <= len(re.sub(r"\D", "", value)) <= 15):
+            raise ValueError("Enter a valid phone number with 7 to 15 digits.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_follow_up(self):
+        if not self.email and not self.phone:
+            raise ValueError("Enter an email address or phone number.")
+        if sum(len(message.content) for message in self.history) > MAX_CHAT_HISTORY_CHARS:
+            raise ValueError("Conversation history is too large.")
+        if self.history and not any(message.role == "user" for message in self.history):
+            raise ValueError("A visitor message is required for a follow-up.")
+        return self
+
+
+class FollowUpResponse(BaseModel):
+    saved: bool = True
 
 
 # Request body for the /search endpoint.

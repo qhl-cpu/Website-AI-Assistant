@@ -14,7 +14,9 @@ class ProductSourceTests(unittest.TestCase):
                 return_value="aftercare",
             ),
             patch("app.services.rag_service.search_chunks", return_value=results),
-            patch("app.services.rag_service.generate_answer", return_value=answer),
+            patch("app.services.rag_service.generate_answer", return_value={
+                "answer": answer, "request_contact": False,
+            }),
             patch("app.services.site_links.load_page_link_index", return_value={}),
         ):
             return ChatResponse(**answer_question("What should I use afterwards?"))

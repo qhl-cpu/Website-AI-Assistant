@@ -106,6 +106,11 @@ INTERNAL_KNOWLEDGE_ADMIN_TOKEN = os.getenv("INTERNAL_KNOWLEDGE_ADMIN_TOKEN", "")
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "text-embedding-3-small")
 CHAT_MODEL = os.getenv("CHAT_MODEL", "gpt-4o-mini")
 
+# Separate from the searchable knowledge library. Use a persistent volume in production.
+FOLLOW_UP_DB_PATH = Path(
+    os.getenv("FOLLOW_UP_DB_PATH", "").strip() or PROJECT_ROOT / "data" / "follow-ups.sqlite3"
+).expanduser()
+
 TOP_K = int(os.getenv("TOP_K", "8"))
 MAX_CONTEXT_CHARS_PER_CHUNK = int(os.getenv("MAX_CONTEXT_CHARS_PER_CHUNK", "1200"))
 

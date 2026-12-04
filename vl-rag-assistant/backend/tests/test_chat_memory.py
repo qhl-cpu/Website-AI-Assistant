@@ -1,3 +1,4 @@
+import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -79,7 +80,7 @@ class ChatMemoryTests(unittest.TestCase):
         ]
         search_chunks_mock.return_value = []
         build_context_mock.return_value = ("website context", [])
-        generate_answer_mock.return_value = "Follow-up answer"
+        generate_answer_mock.return_value = {"answer": "Follow-up answer", "request_contact": False}
         contextualize_query_mock.return_value = "IPL treatment downtime"
 
         result = answer_question("What is the downtime?", history)
@@ -158,7 +159,9 @@ class ChatMemoryTests(unittest.TestCase):
         create_completion_mock.return_value = SimpleNamespace(
             choices=[
                 SimpleNamespace(
-                    message=SimpleNamespace(content="It depends on the area.")
+                    message=SimpleNamespace(content=json.dumps({
+                        "answer": "It depends on the area.", "request_contact": True,
+                    }))
                 )
             ]
         )
@@ -172,7 +175,8 @@ class ChatMemoryTests(unittest.TestCase):
         messages = create_completion_mock.call_args.kwargs["messages"]
         self.assertEqual(history, messages[1:3])
         self.assertIn("How much does it cost?", messages[-1]["content"])
-        self.assertEqual("It depends on the area.", answer)
+        self.assertEqual("It depends on the area.", answer["answer"])
+        self.assertTrue(answer["request_contact"])
 
     @patch("app.services.rag_service.client.chat.completions.create")
     def test_generate_answer_removes_inline_source_labels(
@@ -183,7 +187,10 @@ class ChatMemoryTests(unittest.TestCase):
             choices=[
                 SimpleNamespace(
                     message=SimpleNamespace(
-                        content="Sofwave uses ultrasound energy [S1]. Results vary [S2, S3]."
+                        content=json.dumps({
+                            "answer": "Sofwave uses ultrasound energy [S1]. Results vary [S2, S3].",
+                            "request_contact": False,
+                        })
                     )
                 )
             ]
@@ -196,7 +203,7 @@ class ChatMemoryTests(unittest.TestCase):
 
         self.assertEqual(
             "Sofwave uses ultrasound energy. Results vary.",
-            answer,
+            answer["answer"],
         )
 
         system_prompt = create_completion_mock.call_args.kwargs["messages"][0][

@@ -1,11 +1,11 @@
 import logging
 import math
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.admin.knowledge import router as knowledge_admin_router
+from app.admin.knowledge import router as knowledge_admin_router, require_admin
 from app.core.config import (
     ALLOWED_ORIGINS,
     CHAT_IP_DAILY_REQUESTS,
@@ -30,10 +30,13 @@ from app.knowledge.index import knowledge_version, require_knowledge_indexes
 from app.schemas import (
     ChatRequest,
     ChatResponse,
+    FollowUpRequest,
+    FollowUpResponse,
     SearchRequest,
     SearchResponse,
 )
 from app.services.rag_service import answer_question, debug_search
+from app.services.follow_up_service import save_follow_up, list_follow_ups
 from app.services.rate_limiter import (
     InMemorySlidingWindowRateLimiter,
     RateLimitRule,
@@ -74,6 +77,12 @@ chat_rate_limiter = InMemorySlidingWindowRateLimiter(
             CHAT_IP_DAILY_WINDOW_SECONDS,
         ),
     ),
+    enabled=CHAT_RATE_LIMIT_ENABLED,
+)
+
+follow_up_rate_limiter = InMemorySlidingWindowRateLimiter(
+    visitor_rules=(RateLimitRule("submission", 3, 600),),
+    ip_rules=(RateLimitRule("submission", 20, 600),),
     enabled=CHAT_RATE_LIMIT_ENABLED,
 )
 
@@ -205,6 +214,36 @@ def chat(request: ChatRequest, http_request: Request):
     return run_chat(request, http_request)
 
 
+@app.post("/follow-ups", response_model=FollowUpResponse)
+def submit_follow_up(request: FollowUpRequest, http_request: Request):
+    client_ip = get_client_ip(http_request)
+    result = follow_up_rate_limiter.check(f"{client_ip}:{request.session_id}", client_ip)
+    if not result.allowed:
+        raise HTTPException(
+            429, "Please wait before submitting again.",
+            headers={"Retry-After": str(max(1, math.ceil(result.retry_after_seconds)))},
+        )
+    try:
+        save_follow_up(request)
+    except Exception:
+        logger.error("Follow-up storage unavailable")
+        raise HTTPException(503, "Your details could not be saved. Please try again.") from None
+    return JSONResponse({"saved": True}, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/admin/follow-ups", dependencies=[Depends(require_admin)], include_in_schema=False)
+def follow_up_records(
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+):
+    try:
+        records = list_follow_ups(limit, offset)
+    except Exception:
+        logger.error("Follow-up storage unavailable")
+        raise HTTPException(503, "Follow-up records are temporarily unavailable.") from None
+    return JSONResponse({"follow_ups": records}, headers={"Cache-Control": "no-store"})
+
+
 @app.post("/internal/chat", response_model=ChatResponse, dependencies=[Depends(require_staff)])
 def internal_chat(request: ChatRequest, http_request: Request):
     result = run_chat(request, http_request, internal=True)
@@ -275,8 +314,10 @@ def run_chat(request: ChatRequest, http_request: Request, *, internal: bool = Fa
         # Do not return a stale answer if an administrator publishes a change
         # during retrieval or generation. Retry once against the new knowledge.
         for _ in range(2):
-            result = (answer_question(request.message, history=history, internal=True) if internal
-                      else answer_question(request.message, history=history))
+            options = {"internal": True} if internal else {}
+            if not internal and request.contact_status != "available":
+                options["contact_status"] = request.contact_status
+            result = answer_question(request.message, history=history, **options)
             latest_version = get_version()
             if latest_version == version:
                 return ChatResponse(

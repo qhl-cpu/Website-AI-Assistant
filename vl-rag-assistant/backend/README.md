@@ -11,6 +11,58 @@ uvicorn app.main:app --reload
 The app is in http://127.0.0.1:8000
 doc: http://127.0.0.1:8000/docs
 
+## Contact follow-up
+
+The public assistant returns `request_contact` alongside its answer when the
+visitor expresses interest in treatment, pricing, booking, or a callback. It
+uses the current conversation and the visitor's language to recognize intent.
+General factual questions, declined follow-ups, and possible complications
+should not trigger a sales invitation. The employee assistant never offers
+this form. Interest detection is model-based and should be evaluated with real
+clinic conversations before release.
+
+The widget displays an optional contact card to the left of the entire chat
+window. On narrow screens the card overlays the chat; dismiss it to return to
+the conversation. Name and either email or phone are required, together with
+explicit consent to share contact details and a conversation summary. Existing
+sections and the chat window retain their dimensions. The contact card scrolls
+independently when needed. Dismissing or successfully submitting the form stops
+further automatic invitations for that session. Each interested reply includes
+an **Open contact form** button, which remains usable after dismissal or the
+five-minute inactivity timeout. Reopening a submitted request displays its
+confirmation without submitting it again. Unsubmitted contact fields are cleared
+when the conversation expires or its knowledge version changes; they are not
+saved in browser storage. Reopening after session expiry starts a fresh session;
+it does not restore expired history. If the visitor submits immediately, staff
+receive a follow-up request noting that conversation context is unavailable.
+
+`POST /follow-ups` validates and rate-limits submissions, generates a bounded
+staff summary, and saves the contact, session ID, summary, creation time, and
+consent time to SQLite. It does not persist the full transcript. If summary
+generation is unavailable, a bounded extract of visitor questions is saved
+instead. Submissions are idempotent by session ID: a retry preserves the first
+saved record. The summary captures the conversation at submission time;
+subsequent chat messages do not update the record.
+
+The default local database is `vl-rag-assistant/data/follow-ups.sqlite3` and is
+ignored by Git. Set `FOLLOW_UP_DB_PATH` to an absolute file path on a persistent
+volume for hosted use. The container's default filesystem is not durable across
+replacement; this change does not provision storage or deploy anything. Keep
+the database separate from the public knowledge library.
+
+Staff can retrieve records with `GET /admin/follow-ups?limit=100&offset=0` using
+`Authorization: Bearer <KNOWLEDGE_ADMIN_TOKEN>`. Access is disabled without that
+token. Responses are marked `Cache-Control: no-store`; contact records are
+never included in public chat or search responses. This feature stores requests
+for staff follow-up; it does not send notifications or book appointments.
+
+Local regression checks (no external model or database calls):
+
+```sh
+.venv/bin/python -m unittest discover -s tests -q
+node --test ../scripts/tests/widget_knowledge.test.cjs
+```
+
 ## Manual knowledge library
 
 Set `KNOWLEDGE_ADMIN_TOKEN` to a strong random secret in the backend environment
