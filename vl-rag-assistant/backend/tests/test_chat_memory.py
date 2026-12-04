@@ -13,6 +13,7 @@ from app.services.rag_service import (
     build_retrieval_query,
     create_contextualized_retrieval_query,
     generate_answer,
+    FollowUpAssessment,
     remove_inline_source_labels,
 )
 
@@ -22,6 +23,12 @@ class ChatMemoryTests(unittest.TestCase):
         version = patch("app.main.current_knowledge_version", return_value="current-version")
         version.start()
         self.addCleanup(version.stop)
+        classifier = patch("app.services.rag_service.classify_follow_up", return_value=FollowUpAssessment(
+            contact_preference="unspecified", previous_offer="none", offer_evidence="", reason="pricing",
+            evidence="How much does it cost?", treatment_questions=[],
+        ))
+        classifier.start()
+        self.addCleanup(classifier.stop)
 
     @patch("app.main.answer_question")
     def test_chat_endpoint_forwards_client_history(self, answer_question_mock):
@@ -49,6 +56,24 @@ class ChatMemoryTests(unittest.TestCase):
             "How much does it cost?",
             history=history,
         )
+
+    @patch("app.main.answer_question")
+    def test_actual_follow_up_offer_is_forwarded_only_with_current_history(self, answer_mock):
+        answer_mock.return_value = {"answer": "Here is more information.", "sources": []}
+        history = [{"role": "user", "content": "What is BBL?"},
+                   {"role": "assistant", "content": "Would you like our team to follow up?"}]
+        for version, messages, forwarded in [
+            ("current-version", history, True), ("old-version", history, False),
+            ("current-version", [], False),
+        ]:
+            with self.subTest(version=version, history=bool(messages)):
+                answer_mock.reset_mock()
+                response = TestClient(app).post("/chat", json={
+                    "message": "Yes, please", "session_id": "offer-forwarding-test",
+                    "history": messages, "knowledge_version": version, "follow_up_offered": True,
+                })
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(answer_mock.call_args.kwargs.get("follow_up_offered", False), forwarded)
 
     def test_retrieval_query_includes_recent_treatment_context(self):
         history = [
@@ -160,7 +185,7 @@ class ChatMemoryTests(unittest.TestCase):
             choices=[
                 SimpleNamespace(
                     message=SimpleNamespace(content=json.dumps({
-                        "answer": "It depends on the area.", "request_contact": True,
+                        "answer": "It depends on the area.",
                     }))
                 )
             ]
@@ -189,7 +214,6 @@ class ChatMemoryTests(unittest.TestCase):
                     message=SimpleNamespace(
                         content=json.dumps({
                             "answer": "Sofwave uses ultrasound energy [S1]. Results vary [S2, S3].",
-                            "request_contact": False,
                         })
                     )
                 )

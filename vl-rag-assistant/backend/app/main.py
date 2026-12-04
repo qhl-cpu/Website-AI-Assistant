@@ -317,6 +317,8 @@ def run_chat(request: ChatRequest, http_request: Request, *, internal: bool = Fa
             options = {"internal": True} if internal else {}
             if not internal and request.contact_status != "available":
                 options["contact_status"] = request.contact_status
+            if not internal and not history_reset and history and request.follow_up_offered:
+                options["follow_up_offered"] = True
             result = answer_question(request.message, history=history, **options)
             latest_version = get_version()
             if latest_version == version:

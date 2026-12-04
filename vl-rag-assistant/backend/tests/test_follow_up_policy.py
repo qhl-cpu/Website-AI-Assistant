@@ -1,0 +1,141 @@
+"""Checks backend enforcement; actual intent recognition has a separate live evaluation."""
+
+import json
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from app.services.rag_service import FollowUpAssessment, classify_follow_up, generate_answer, should_offer_follow_up
+
+
+class FollowUpPolicyTests(unittest.TestCase):
+    turns = ["What is BBL?", "What does it treat?", "How long does it take?"]
+
+    def assessment(self, **overrides):
+        return FollowUpAssessment.model_validate({
+            "contact_preference": "unspecified", "previous_offer": "none", "offer_evidence": "", "reason": "three_treatment_questions", "evidence": self.turns[-1],
+            "treatment_questions": [
+                {"turn": index, "kind": "treatment_question", "treatment": "BBL", "evidence": text}
+                for index, text in enumerate(self.turns, 1)
+            ],
+            **overrides,
+        })
+
+    def test_three_consecutive_questions_with_evidence_are_allowed(self):
+        self.assertTrue(should_offer_follow_up(self.assessment(), self.turns))
+        self.assertTrue(should_offer_follow_up(self.assessment(evidence=""), self.turns))
+
+    def test_model_cannot_claim_three_questions_with_only_one_or_two_user_turns(self):
+        for turns in [self.turns[:1], self.turns[:2]]:
+            with self.subTest(turns=turns):
+                assessment = self.assessment(evidence=turns[-1])
+                self.assertFalse(should_offer_follow_up(assessment, turns))
+
+    def test_missing_duplicate_and_different_treatment_entries_are_rejected(self):
+        entries = self.assessment().model_dump()["treatment_questions"]
+        for questions in [
+            entries[:2], [entries[0], entries[0], entries[2]],
+            [entries[0], {**entries[1], "treatment": "Sofwave"}, entries[2]],
+            [{**entry, "treatment": " "} for entry in entries],
+            [{**entry, "turn": 99} for entry in entries],
+            [entries[0], {**entries[1], "kind": "other_question"}, entries[2]],
+            [entries[0], {**entries[1], "kind": "not_a_question"}, entries[2]],
+        ]:
+            with self.subTest(questions=questions):
+                self.assertFalse(should_offer_follow_up(self.assessment(treatment_questions=questions), self.turns))
+
+    def test_evidence_must_come_from_each_actual_user_turn(self):
+        entries = self.assessment().model_dump()["treatment_questions"]
+        entries[1]["evidence"] = "An assistant recommendation or invented question"
+        self.assertFalse(should_offer_follow_up(self.assessment(treatment_questions=entries), self.turns))
+        self.assertFalse(should_offer_follow_up(self.assessment(reason="callback", evidence="Call me"), self.turns))
+        self.assertFalse(should_offer_follow_up(self.assessment(reason="callback", evidence=" "), self.turns))
+
+    def test_direct_requests_do_not_need_three_questions(self):
+        for reason, text in [
+            ("pricing", "How much is BBL?"), ("arrange_consultation", "Can I arrange a consultation?"),
+            ("arrange_appointment", "I want to book"), ("callback", "Please call me"),
+            ("accepted_follow_up", "Yes, please have your team contact me"),
+        ]:
+            with self.subTest(reason=reason):
+                assessment = self.assessment(reason=reason, evidence=text, treatment_questions=[])
+                if reason == "accepted_follow_up":
+                    offer = "Would you like our clinic team to contact you?"
+                    assessment.previous_offer = "human_contact"
+                    assessment.offer_evidence = offer
+                    self.assertTrue(should_offer_follow_up(assessment, [text], previous_reply=offer, follow_up_offered=True))
+                else:
+                    self.assertTrue(should_offer_follow_up(assessment, [text]))
+
+    def test_accepting_information_cannot_be_treated_as_accepting_human_contact(self):
+        for kind, evidence in [("information_only", "Would you like more information?"), ("none", "")]:
+            assessment = self.assessment(reason="accepted_follow_up", evidence="Yes", previous_offer=kind, offer_evidence=evidence)
+            self.assertFalse(should_offer_follow_up(assessment, ["Yes"], previous_reply=evidence))
+        offer = "Would you like our clinic team to contact you?"
+        assessment = self.assessment(reason="accepted_follow_up", evidence="Yes", previous_offer="human_contact", offer_evidence=offer)
+        self.assertFalse(should_offer_follow_up(assessment, ["Yes"], previous_reply=offer, follow_up_offered=False))
+        assessment = self.assessment(reason="accepted_follow_up", evidence="Yes", previous_offer="human_contact", offer_evidence="Invented offer")
+        self.assertFalse(should_offer_follow_up(assessment, ["Yes"], previous_reply="Would you like more information?"))
+
+    def test_exclusions_and_contact_status_override_the_question_threshold(self):
+        for reason in ["none", "declined", "health_concern"]:
+            self.assertFalse(should_offer_follow_up(self.assessment(reason=reason), self.turns))
+        self.assertFalse(should_offer_follow_up(self.assessment(contact_preference="declined"), self.turns))
+        for options in [{"internal": True}, {"contact_status": "dismissed"}, {"contact_status": "submitted"}]:
+            self.assertFalse(should_offer_follow_up(self.assessment(), self.turns, **options))
+
+    @patch("app.services.rag_service.client.with_options")
+    def test_classifier_gets_user_turns_and_previous_reply_without_clinic_answer_instructions(self, options):
+        history = [
+            {"role": "user", "content": "An older BBL question?"},
+            {"role": "assistant", "content": "Older assistant reply."},
+            {"role": "user", "content": self.turns[0]},
+            {"role": "assistant", "content": "BBL explanation."},
+            {"role": "user", "content": self.turns[1]},
+            {"role": "assistant", "content": "Most recent assistant reply."},
+        ]
+        completion = options.return_value.chat.completions.create
+        completion.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+            content=self.assessment().model_dump_json(),
+        ))])
+        assessment = classify_follow_up(self.turns[-1], history)
+        self.assertEqual(assessment.reason, "three_treatment_questions")
+        request = completion.call_args.kwargs
+        payload = json.loads(request["messages"][-1]["content"])
+        self.assertEqual(payload["recent_user_turns"], [
+            {"turn": index, "content": text} for index, text in enumerate(self.turns, 1)
+        ])
+        self.assertEqual(payload["earlier_user_messages"], ["An older BBL question?"])
+        self.assertEqual(payload["previous_assistant_reply"], "Most recent assistant reply.")
+        self.assertEqual(request["temperature"], 0)
+        self.assertNotIn("Clinic reference", str(request["messages"]))
+        options.assert_called_once_with(timeout=10, max_retries=0)
+
+    @patch("app.services.rag_service.classify_follow_up")
+    @patch("app.services.rag_service.client.chat.completions.create")
+    def test_answer_receives_the_validated_decision_and_does_not_expose_assessment(self, completion, classifier):
+        classifier.return_value = self.assessment()
+        completion.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+            content=json.dumps({"answer": "Treatment duration varies."}),
+        ))])
+        result = generate_answer(self.turns[-1], "Website context")
+        # A claimed third question cannot pass when no history was supplied.
+        self.assertEqual(result, {"answer": "Treatment duration varies.", "request_contact": False})
+        self.assertIn("Do not invite a contact follow-up", str(completion.call_args.kwargs["messages"]))
+        history = [{"role": "user", "content": text} for text in self.turns[:-1]]
+        result = generate_answer(self.turns[-1], "Website context", history)
+        self.assertEqual(result, {"answer": "Treatment duration varies.", "request_contact": True})
+        self.assertIn("visitor is eligible", str(completion.call_args.kwargs["messages"]))
+
+    @patch("app.services.rag_service.classify_follow_up", side_effect=RuntimeError("offline"))
+    @patch("app.services.rag_service.client.chat.completions.create")
+    def test_classifier_failure_still_returns_an_answer_without_opening_a_form(self, completion, _classifier):
+        completion.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+            content=json.dumps({"answer": "Here is general information."}),
+        ))])
+        result = generate_answer("What is BBL?", "Website context")
+        self.assertEqual(result, {"answer": "Here is general information.", "request_contact": False})
+
+
+if __name__ == "__main__":
+    unittest.main()

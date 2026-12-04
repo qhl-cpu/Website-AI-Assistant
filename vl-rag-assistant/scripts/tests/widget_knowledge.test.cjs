@@ -618,3 +618,20 @@ test('history and transcript stay bounded without sending display metadata to th
   assert.ok(env.requests.at(-1).history.every(message => Object.keys(message).length === 2));
   assert.ok(state.transcript.some(message => message.request_contact));
 });
+
+
+test('the next question reports whether the previous reply actually offered human follow-up', async () => {
+  const env = await widget();
+  await env.submit();
+  assert.equal(env.requests.at(-1).follow_up_offered, false);
+  env.reply = async () => ({answer: 'Our team can follow up.', request_contact: true, knowledge_version: 'v1'});
+  await env.submit();
+  env.reply = null;
+  await env.submit();
+  assert.equal(env.requests.at(-1).follow_up_offered, true);
+  await env.submit();
+  assert.equal(env.requests.at(-1).follow_up_offered, false);
+  env.newChat();
+  await env.submit();
+  assert.equal(env.requests.at(-1).follow_up_offered, false);
+});

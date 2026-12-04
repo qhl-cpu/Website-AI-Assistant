@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.schemas import FollowUpRequest
 from app.services import follow_up_service as follow_ups
-from app.services.rag_service import generate_answer
+from app.services.rag_service import FollowUpAssessment, generate_answer
 from app.services.rate_limiter import InMemorySlidingWindowRateLimiter, RateLimitRule
 
 
@@ -131,14 +131,21 @@ class FollowUpTests(unittest.TestCase):
         self.assertIn("Sofwave pricing", summary)
         self.assertLess(len(summary), 2000)
 
+    @patch("app.services.rag_service.classify_follow_up")
     @patch("app.services.rag_service.client.chat.completions.create")
-    def test_structured_interest_and_suppression_after_dismissal_or_submission(self, completion):
+    def test_structured_interest_and_suppression_after_dismissal_or_submission(self, completion, classifier):
         completion.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
-            content=json.dumps({"answer": "Our team can help.", "request_contact": True}),
+            content=json.dumps({"answer": "Our team can help."}),
         ))])
+        classifier.return_value = FollowUpAssessment(
+            contact_preference="unspecified", previous_offer="none", offer_evidence="", reason="pricing", evidence="价格", treatment_questions=[],
+        )
         self.assertTrue(generate_answer("我想了解价格", "context")["request_contact"])
+        classifier.assert_called_once()
+        classifier.reset_mock()
         for options in ({"contact_status": "dismissed"}, {"contact_status": "submitted"}, {"internal": True}):
             self.assertFalse(generate_answer("Yes, please", "context", **options)["request_contact"])
+        classifier.assert_not_called()
         self.assertEqual(completion.call_args.kwargs["response_format"]["type"], "json_schema")
 
 

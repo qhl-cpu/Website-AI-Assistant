@@ -37,6 +37,8 @@ class ChatRequest(BaseModel):
     # Optional ID for tracking one conversation session.
     session_id: Optional[str] = Field(default=None, max_length=128)
     contact_status: Literal["available", "dismissed", "submitted"] = "available"
+    # Whether the previous assistant reply actually included the follow-up action.
+    follow_up_offered: bool = False
 
     # Knowledge revision used to produce the supplied conversation history.
     knowledge_version: Optional[str] = Field(default=None, max_length=64)

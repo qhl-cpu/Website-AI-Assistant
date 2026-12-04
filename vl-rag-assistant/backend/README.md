@@ -13,13 +13,39 @@ doc: http://127.0.0.1:8000/docs
 
 ## Contact follow-up
 
-The public assistant returns `request_contact` alongside its answer when the
-visitor expresses interest in treatment, pricing, booking, or a callback. It
-uses the current conversation and the visitor's language to recognize intent.
-General factual questions, declined follow-ups, and possible complications
-should not trigger a sales invitation. The employee assistant never offers
-this form. Interest detection is model-based and should be evaluated with real
-clinic conversations before release.
+The public assistant returns `request_contact` alongside its answer. A direct
+price question, a request to arrange a consultation/booking, a callback request,
+or clear acceptance of a previous follow-up offer can trigger the form immediately.
+Otherwise, treatment interest requires **three consecutive user questions about
+the same single treatment**, including the current question. Assistant messages
+do not count. Pronouns and treatment aliases are resolved using context; a topic
+change, a non-question, multiple treatments, or an ambiguous reference breaks the
+sequence. General educational questions count: the third question about the same
+treatment triggers even when it concerns mechanism, duration, or typical side
+effects rather than buying interest. One or two general questions such as "What is BBL?" do not trigger it;
+neither does "I'm interested" without a clear accepted follow-up offer.
+
+Declined follow-ups and reported possible complications or urgent health concerns
+override all triggers, including a price question in the same message. An earlier
+explicit refusal remains in effect until the visitor explicitly asks for contact
+again. Dismissed/submitted forms and the employee assistant are
+always suppressed. For an available public form, a separate intent-classification
+call reads only user messages and the last assistant reply; it receives no clinic
+knowledge, retrieved webpages, or answer-generation instructions. It returns a
+structured assessment with contact preference, quoted evidence, and numbered
+treatment questions. The backend validates the evidence and enforces three
+consecutive treatment questions before passing the decision to answer generation.
+The answer model cannot change the public `request_contact` boolean. This adds one
+classification model call for eligible public sessions, with a 10-second timeout
+and no automatic retries. Classification failure suppresses the form while normal
+answer generation continues. Internal and dismissed/submitted sessions skip this
+call. Treatment/topic and direct-intent recognition still depend on the model;
+unit tests check enforcement separately from the opt-in live model evaluation.
+The widget sends `follow_up_offered` to indicate whether the preceding reply
+actually included the human follow-up action. Contextual acceptance requires this
+flag plus quoted offer evidence; accepting more educational information does not
+open the form. The API ignores this flag when history is empty or its knowledge
+version is outdated.
 
 The widget displays an optional contact card to the left of the entire chat
 window. On narrow screens the card overlays the chat; dismiss it to return to
@@ -28,7 +54,7 @@ explicit consent to share contact details and a conversation summary. Existing
 sections and the chat window retain their dimensions. The contact card scrolls
 independently when needed. Dismissing or successfully submitting the form stops
 further automatic invitations for that session. Each interested reply includes
-an **Request a follow-up from our team** button. This requests contact from a real
+a **Request a follow-up from our team** button. This requests contact from a real
 clinic team member; it does not start a live chat. The button remains usable after
 dismissal, page refresh, or a 30-minute pause. Clicking it resumes a paused
 consultation and reopens the form without another chat request. Reopening a
@@ -64,6 +90,14 @@ Local regression checks (no external model or database calls):
 ```sh
 .venv/bin/python -m unittest discover -s tests -q
 node --test ../scripts/tests/widget_knowledge.test.cjs
+```
+
+Synthetic intent evaluation against the configured model (billable model calls,
+no Qdrant access or follow-up records written):
+
+```sh
+.venv/bin/python ../scripts/evaluate_follow_up_policy.py
+.venv/bin/python ../scripts/evaluate_follow_up_policy.py --case what_is_bbl --repeat 3
 ```
 
 ## Manual knowledge library
