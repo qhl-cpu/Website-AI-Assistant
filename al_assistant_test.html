@@ -1791,7 +1791,7 @@
     }
 
     /**
-     * Render plain answer text and turn recognized ranges into inline links.
+     * Render bold Markdown and recognized inline links in an assistant answer.
      *
      * Requires an empty target element, the exact API answer, and link entries
      * supplied as objects in ascending, non-overlapping order. Positions count
@@ -1806,36 +1806,55 @@
      * @returns {void}
      */
     function appendLinkedAnswer(container, answer, inlineLinks) {
-      if (!Array.isArray(inlineLinks) || inlineLinks.length === 0) {
-        appendPhoneLinkedText(container, answer);
-        return;
-      }
-
-      // The API counts Unicode code points, including emoji as one character.
+      // Keep all link offsets in the original answer, including Markdown markers.
       const characters = Array.from(answer);
-      let offset = 0;
-      for (const { start, end, url } of inlineLinks) {
+      const links = [];
+      let previousEnd = 0;
+      for (const entry of Array.isArray(inlineLinks) ? inlineLinks : []) {
+        if (!entry) continue;
+        const { start, end, url } = entry;
         if (!Number.isInteger(start) || !Number.isInteger(end) ||
-            start < offset || end <= start || end > characters.length) {
-          continue;
-        }
-
+            start < previousEnd || end <= start || end > characters.length) continue;
         const href = getSafeUrl(url);
-        if (!href) {
-          continue;
-        }
-
-        const link = document.createElement("a");
-        link.className = "vl-test-inline-link";
-        link.textContent = characters.slice(start, end).join("");
-        link.href = href;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        appendPhoneLinkedText(container, characters.slice(offset, start).join(""));
-        container.append(link);
-        offset = end;
+        if (!href) continue;
+        links.push({start: start, end: end, href: href});
+        previousEnd = end;
       }
-      appendPhoneLinkedText(container, characters.slice(offset).join(""));
+
+      function appendRange(target, start, end) {
+        let offset = start;
+        for (const entry of links) {
+          if (entry.end <= start || entry.start >= end) continue;
+          const linkStart = Math.max(start, entry.start);
+          const linkEnd = Math.min(end, entry.end);
+          appendPhoneLinkedText(target, characters.slice(offset, linkStart).join(""));
+          const link = document.createElement("a");
+          link.className = "vl-test-inline-link";
+          link.textContent = characters.slice(linkStart, linkEnd).join("");
+          link.href = entry.href;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          target.append(link);
+          offset = linkEnd;
+        }
+        appendPhoneLinkedText(target, characters.slice(offset, end).join(""));
+      }
+
+      // Create DOM elements directly so answer text is never interpreted as HTML.
+      let offset = 0;
+      let textOffset = 0;
+      for (const match of answer.matchAll(/\*\*([^\n]+?)\*\*/g)) {
+        if (!match[1].trim()) continue;
+        const start = offset + Array.from(answer.slice(textOffset, match.index)).length;
+        const end = start + Array.from(match[0]).length;
+        appendRange(container, offset, start);
+        const strong = document.createElement("strong");
+        appendRange(strong, start + 2, end - 2);
+        container.append(strong);
+        offset = end;
+        textOffset = match.index + match[0].length;
+      }
+      appendRange(container, offset, characters.length);
     }
 
     // Link only the clinic's phone number; keep raw URLs and other text intact.

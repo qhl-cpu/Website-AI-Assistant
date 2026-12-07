@@ -19,7 +19,8 @@ async function widget(savedVersion = 'v1', options = {}) {
   let now = options.now ?? Date.now();
   class Clock extends Date { static now() { return now; } }
   class Element {
-    constructor() {
+    constructor(tagName) {
+      this.tagName = tagName;
       this.children = [];
       this.handlers = {};
       this.value = '';
@@ -58,6 +59,9 @@ async function widget(savedVersion = 'v1', options = {}) {
     text() { return this.textContent + this.children.map(child => child.text()).join(''); }
     findByClass(name) {
       return [...(this.className === name ? [this] : []), ...this.children.flatMap(child => child.findByClass(name))];
+    }
+    findByTagName(name) {
+      return [...(this.tagName === name ? [this] : []), ...this.children.flatMap(child => child.findByTagName(name))];
     }
   }
   const state = options.state || {
@@ -108,7 +112,7 @@ async function widget(savedVersion = 'v1', options = {}) {
     env.windowHandlers.storage({key});
   };
   let uuid = 0;
-  const document = {getElementById: get, createElement: () => new Element(),
+  const document = {getElementById: get, createElement: tagName => new Element(tagName),
     addEventListener: (name, handler) => { env.windowHandlers[name] = handler; }};
   const window = {
     location: {hostname: '127.0.0.1'}, crypto: {randomUUID: () => 'test-id-' + (++uuid)},
@@ -440,6 +444,50 @@ test('other numbers, longer identifiers, raw URLs, and markup remain plain text'
   const bubble = env.get('vl-ai-messages').children.at(-1).children[0];
   assert.equal(bubble.text(), answer);
   assert.equal(bubble.findByClass('vl-ai-inline-link').length, 0);
+});
+
+test('contact details and clinic hours render bold labels and keep the phone clickable', async () => {
+  const env = await widget();
+  const answer = 'Contact us:\n- **Phone**: +1 (604) 708-9891\n- **Email**: info@vancouverlaser.com\n- **Address**: 750 W Broadway\n\nOur clinic hours are:\n- **Monday to Friday**: 9am to 6pm\n- **Saturday**: 9am to 4pm';
+  env.reply = async () => ({answer, knowledge_version: 'v1'});
+  await env.submit();
+  for (const current of [env, await env.reload()]) {
+    const bubble = current.get('vl-ai-messages').children.at(-1).children[0];
+    assert.equal(bubble.text(), answer.replaceAll('**', ''));
+    assert.deepEqual(bubble.findByTagName('strong').map(node => node.text()),
+      ['Phone', 'Email', 'Address', 'Monday to Friday', 'Saturday']);
+    assert.equal(bubble.findByClass('vl-ai-inline-link')[0].href, 'tel:+16047089891');
+    assert.equal(current.stored().transcript.at(-1).content, answer);
+  }
+});
+
+test('bold page names keep Unicode link positions and bold phone numbers still dial', async () => {
+  const env = await widget();
+  const answer = '📞 **Sofwave and Botox**: call **+1 (604) 708-9891**. Read **Acne** information.';
+  const inline_links = ['Sofwave', 'Botox', 'Acne'].map(name => {
+    const start = Array.from(answer.slice(0, answer.indexOf(name))).length;
+    return {start, end: start + name.length, url: 'https://www.vancouverlaser.com/' + name.toLowerCase() + '/'};
+  });
+  env.reply = async () => ({answer, inline_links, knowledge_version: 'v1'});
+  await env.submit();
+  const bubble = env.get('vl-ai-messages').children.at(-1).children[0];
+  assert.equal(bubble.text(), answer.replaceAll('**', ''));
+  const strong = bubble.findByTagName('strong');
+  assert.deepEqual(strong.map(node => node.text()), ['Sofwave and Botox', '+1 (604) 708-9891', 'Acne']);
+  assert.deepEqual(strong[0].findByTagName('a').map(link => link.href), inline_links.slice(0, 2).map(link => link.url));
+  assert.equal(strong[1].findByTagName('a')[0].href, 'tel:+16047089891');
+  assert.equal(strong[2].findByTagName('a')[0].href, inline_links[2].url);
+});
+
+test('bold formatting never interprets HTML, and incomplete markers remain visible', async () => {
+  const env = await widget();
+  const answer = '**<img src=x onerror=alert(1)>**\n** **\nAn unfinished **Saturday';
+  env.reply = async () => ({answer, knowledge_version: 'v1'});
+  await env.submit();
+  const bubble = env.get('vl-ai-messages').children.at(-1).children[0];
+  assert.equal(bubble.text(), '<img src=x onerror=alert(1)>\n** **\nAn unfinished **Saturday');
+  assert.deepEqual(bubble.findByTagName('strong').map(node => node.text()), ['<img src=x onerror=alert(1)>']);
+  assert.equal(bubble.findByTagName('img').length, 0);
 });
 
 test('29 minutes of inactivity keeps the consultation active', async () => {
