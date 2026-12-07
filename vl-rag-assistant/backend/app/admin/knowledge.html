@@ -256,7 +256,7 @@
           nameCell.append(url);
         }
         const kind = item.kind === "page" ? "Webpage" : "File";
-        cell(row, internal ? (item.read_only ? "Public · " : "Internal · ") + kind : kind);
+        cell(row, internal ? "Internal · " + kind : kind);
         cell(row, item.updated_at ? new Date(item.updated_at).toLocaleString() : "—");
         cell(row, item.cleanup_pending ? "Cleanup pending" : item.read_only ? "Shared · read only" : "Indexed");
         const action = cell(row, "");

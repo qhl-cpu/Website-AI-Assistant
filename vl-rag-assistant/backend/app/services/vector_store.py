@@ -45,7 +45,7 @@ def get_qdrant_client() -> QdrantClient:
     )
 
 
-def iter_published_page_chunks() -> Iterator[dict]:
+def iter_published_page_chunks(*, collection_name: str | None = None) -> Iterator[dict]:
     """Yield published chunks containing page titles and overview aliases.
 
     Yields:
@@ -60,11 +60,11 @@ def iter_published_page_chunks() -> Iterator[dict]:
         request. Client and request failures propagate during iteration.
     """
     client = get_qdrant_client()
-    visible = visibility_filter(client)
+    visible = visibility_filter(client, collection_name=collection_name)
     offset = None
     while True:
         points, offset = client.scroll(
-            collection_name=QDRANT_COLLECTION_NAME,
+            collection_name=collection_name or QDRANT_COLLECTION_NAME,
             scroll_filter=models.Filter(
                 must=[
                     models.FieldCondition(key="status", match=models.MatchValue(value="publish")),

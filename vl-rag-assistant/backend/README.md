@@ -164,15 +164,16 @@ same-origin API requests and is not intended to be pasted into WordPress.
 | Interface | Reads | Writes |
 | --- | --- | --- |
 | Existing public assistant and `/admin/knowledge` | Public collection | Public collection only |
-| Employee assistant `/internal` | Public + internal collections | No knowledge writes |
-| Employee admin `/admin/internal/knowledge` | Public sources (read-only) + internal sources | Internal collection only |
+| Employee assistant `/internal` | Internal collection only | No knowledge writes |
+| Employee admin `/admin/internal/knowledge` | Internal collection only | Internal collection only |
 
-Public knowledge is shared live, rather than copied. Refreshes to public
-knowledge become available to employees too. Employee uploads, replacements,
-removals and webpage refreshes never change public points or its knowledge
-version. The internal admin cannot edit or remove public rows, including via
-API requests using their source IDs. The employee assistant also retains the
-existing code-managed clinic policies and product facts.
+The employee library is independent: staff upload its files and add its webpages
+through the internal admin. Employee retrieval, source lists, and automatic page
+links use only that collection. Public knowledge and code-managed public clinic
+policies/product facts are not included in employee answers. An empty employee
+library has no public fallback. Employee uploads, replacements, removals and
+webpage refreshes never change public points or its knowledge version. Public
+sources cannot be edited or removed through the internal admin.
 
 Add three values to the backend environment (leave the existing public values
 unchanged):
@@ -208,14 +209,17 @@ Restart the local backend and open:
 
 Use the employee token for chat and the internal admin token for uploads. The
 same PDF, DOCX, TXT and Markdown support and 10 MB upload limit apply. New
-webpages added here are indexed only in the internal collection. Existing
-public rows remain read-only and are maintained in the original public admin.
+webpages added here are indexed only in the internal collection. Public sources
+do not appear here and are maintained in the original public admin. A webpage
+needed in both libraries must be added and maintained separately in each.
 
 Employee conversations and access tokens stay in memory in their browser tab;
 they are never stored in localStorage or shared with the public widget. Sign-out
-or reload clears them. Each question checks a combined public/internal knowledge
-version; updates to either reset internal conversation context. Internal-only
-updates leave public conversations intact. Internal answers and admin responses
+or reload clears them. Each question checks the internal collection's knowledge
+version; internal updates reset employee conversation context. Public updates do
+not reset employee conversations, and internal updates leave public conversations
+intact. Switching from the previous shared-library version also resets old employee
+context on the next request. Internal answers and admin responses
 use `Cache-Control: no-store`. Run one backend writer as described above.
 
 Local regression tests use an in-memory Qdrant store and mocked embeddings/model

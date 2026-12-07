@@ -76,7 +76,7 @@ def knowledge_page(*, internal: bool = False):
         page = page.replace("<body>", '<body data-library="internal">')
         page = page.replace("Knowledge library", "Internal knowledge library")
         page = page.replace("Manage the webpages and files used by the website assistant.",
-                            "Public knowledge is shared read-only. Changes here affect only the employee assistant.")
+                            "Manage employee-uploaded files and webpages added to the employee knowledge library. Changes here affect only the employee assistant.")
         page = page.replace("Administrator access token", "Internal administrator access token")
         page = page.replace("This file may be used in public chat answers.",
                             "This file may be used in employee-only answers.")

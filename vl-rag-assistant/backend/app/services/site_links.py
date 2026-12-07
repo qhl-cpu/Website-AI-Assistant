@@ -109,13 +109,15 @@ def build_page_link_index(chunks: Iterable[dict]) -> dict[str, str]:
     return {name: next(iter(urls)) for name, urls in aliases.items() if len(urls) == 1}
 
 
-@lru_cache(maxsize=1)
-def load_page_link_index(_refresh_window: int) -> dict[str, str]:
+@lru_cache(maxsize=8)
+def load_page_link_index(_refresh_window: int, *, collection_name: str | None = None) -> dict[str, str]:
     """Load and cache the published page lookup for a caller-selected window.
 
     Args:
         _refresh_window: Integer cache key, normally monotonic time divided
             by PAGE_INDEX_CACHE_SECONDS. Its value controls cache refreshes.
+        collection_name: Collection to read and cache independently. Defaults
+            to the public collection; employee callers pass their collection.
 
     Returns:
         The cached name-to-URL dictionary, or an empty dictionary after a
@@ -123,17 +125,19 @@ def load_page_link_index(_refresh_window: int) -> dict[str, str]:
 
     Notes:
         Requires configured Qdrant access on a cache miss. Reads the collection
-        synchronously and retains one window per process. Loading failures are
-        logged and their empty result is cached for the current window too.
+        synchronously. Cache entries are keyed by collection and time window.
+        Loading failures are logged and cached for that collection/window too.
     """
     try:
-        return build_page_link_index(iter_published_page_chunks())
+        return build_page_link_index(iter_published_page_chunks(collection_name=collection_name))
     except Exception:
         logger.exception("Could not load the published page index for inline links")
         return {}
 
 
-def find_inline_links(answer: str, retrieved_chunks: Iterable[dict]) -> list[dict]:
+def find_inline_links(
+    answer: str, retrieved_chunks: Iterable[dict], *, collection_name: str | None = None,
+) -> list[dict]:
     """Locate recognized page names in a finished assistant answer.
 
     Args:
@@ -141,6 +145,8 @@ def find_inline_links(answer: str, retrieved_chunks: Iterable[dict]) -> list[dic
         retrieved_chunks: Indexed chunks for the current question, used as a
             fallback when the full published lookup is empty. Chunks must meet
             build_page_link_index's field requirements.
+        collection_name: Collection for the page catalog. A failed or empty
+            employee catalog never falls back to the public collection.
 
     Returns:
         Non-overlapping link dictionaries in answer order. Each contains a
@@ -153,7 +159,9 @@ def find_inline_links(answer: str, retrieved_chunks: Iterable[dict]) -> list[dic
         May trigger a cached Qdrant catalog read. The answer is kept intact so
         the frontend must use the same text and Unicode code point offsets.
     """
-    urls = load_page_link_index(int(monotonic() // PAGE_INDEX_CACHE_SECONDS))
+    urls = load_page_link_index(
+        int(monotonic() // PAGE_INDEX_CACHE_SECONDS), collection_name=collection_name,
+    )
     if not urls:
         urls = build_page_link_index(retrieved_chunks)
     if not urls:

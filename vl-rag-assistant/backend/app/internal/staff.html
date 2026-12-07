@@ -42,7 +42,7 @@
   </div></header>
   <main class="wrap">
     <h1>Your employee assistant</h1>
-    <p class="intro">Ask about clinic services, internal procedures and staff resources. Answers draw on public knowledge and the employee knowledge library.</p>
+    <p class="intro">Ask about clinic services, internal procedures and staff resources. Answers use only files uploaded and webpages added to the employee knowledge library.</p>
     <form id="login" class="panel">
       <label for="token">Employee access token</label>
       <input id="token" type="password" autocomplete="off" required>
@@ -140,7 +140,7 @@
     $("composer").addEventListener("submit", async event => {
       event.preventDefault(); const question = $("question").value.trim();
       if (!question || busy || Date.now() < retryUntil) return;
-      const requestGeneration = generation; busy = true; controls(); status("Looking through clinic and employee knowledge…");
+      const requestGeneration = generation; busy = true; controls(); status("Looking through the employee knowledge library…");
       try {
         const changed = await checkVersion();
         if (requestGeneration !== generation) return;

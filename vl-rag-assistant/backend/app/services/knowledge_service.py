@@ -128,8 +128,7 @@ def write_record(
         wait=True,
         ordering=models.WriteOrdering.STRONG,
     )
-    if collection_name is None or collection_name == QDRANT_COLLECTION_NAME:
-        load_page_link_index.cache_clear()
+    load_page_link_index.cache_clear()
 
 
 def cleanup(client, ids: list, key: str, *, collection_name: str | None = None) -> str | None:

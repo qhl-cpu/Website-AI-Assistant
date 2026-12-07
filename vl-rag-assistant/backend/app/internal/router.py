@@ -1,6 +1,5 @@
-"""Staff-only access and an isolated, additive knowledge library."""
+"""Staff-only access and an independently maintained knowledge library."""
 
-import hashlib
 import logging
 import secrets
 from pathlib import Path
@@ -69,11 +68,7 @@ def require_internal_admin(authorization: str = Header(default="")):
 
 def current_internal_knowledge_version() -> str:
     client = get_qdrant_client()
-    versions = [
-        knowledge_version(client),
-        knowledge_version(client, collection_name=INTERNAL_QDRANT_COLLECTION_NAME),
-    ]
-    return hashlib.sha256("/".join(versions).encode()).hexdigest()
+    return knowledge_version(client, collection_name=INTERNAL_QDRANT_COLLECTION_NAME)
 
 
 @router.get("/internal", dependencies=[Depends(require_staff_enabled)])
@@ -110,15 +105,11 @@ def internal_admin_page():
 def internal_sources():
     try:
         client = get_qdrant_client()
-        public = [
-            {**row, "id": "public:" + row["id"], "scope": "public", "read_only": True}
-            for row in knowledge.list_sources(client)
-        ]
         internal = [
             {**row, "scope": "internal", "read_only": False}
             for row in knowledge.list_sources(client, collection_name=INTERNAL_QDRANT_COLLECTION_NAME)
         ]
-        return JSONResponse({"sources": public + internal}, headers=NO_STORE)
+        return JSONResponse({"sources": internal}, headers=NO_STORE)
     except Exception:
         logger.exception("Could not list internal knowledge")
         raise HTTPException(502, "Could not load the knowledge list.") from None
