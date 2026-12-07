@@ -89,7 +89,7 @@ Local regression checks (no external model or database calls):
 
 ```sh
 .venv/bin/python -m unittest discover -s tests -q
-node --test ../scripts/tests/widget_knowledge.test.cjs
+node --test ../scripts/tests/*.test.cjs
 ```
 
 Synthetic intent evaluation against the configured model (billable model calls,
@@ -135,8 +135,12 @@ embeddings. The API checks the indexes before permitting edits in strict mode.
   failures appear above the library and leave the previous knowledge intact.
   After replacing expired campaign content, verify answers in a new chat so
   earlier conversation messages do not reintroduce the old offers.
-- **Upload file** accepts PDF with selectable text, DOCX, UTF-8 TXT, or Markdown
-  (up to 10 MB). Use **Replace** to update an existing file's knowledge under
+- **Upload files** accepts PDF with selectable text, DOCX, UTF-8 TXT, or Markdown
+  (up to 10 MB per file). Select multiple files to upload and index them in
+  sequence. Progress and a result for each file are shown; a failed file does
+  not stop the remaining uploads unless authentication expires. Successfully
+  uploaded files remain indexed. After a partial failure, select only the files
+  that need retrying. Use **Replace** to update an existing file's knowledge under
   the same record. Only upload material suitable for the public assistant. The
   collection stores extracted text and vectors, and the original stays with you.
 - **Remove selected** takes those sources out of search and cleans up their

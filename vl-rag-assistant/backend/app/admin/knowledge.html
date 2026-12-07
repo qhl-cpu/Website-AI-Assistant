@@ -106,9 +106,9 @@
           <button class="primary">Add and index</button>
         </form>
         <form class="panel" id="add-file">
-          <h2>Upload file</h2>
-          <p>PDF, DOCX, TXT or Markdown. Up to 10 MB.</p>
-          <input id="new-file" type="file" aria-label="File to upload" accept=".pdf,.docx,.txt,.md,.markdown" required>
+          <h2>Upload files</h2>
+          <p>Select one or more PDF, DOCX, TXT or Markdown files. Up to 10 MB per file.</p>
+          <input id="new-file" type="file" aria-label="Files to upload" accept=".pdf,.docx,.txt,.md,.markdown" multiple required>
           <button class="primary">Upload and index</button>
         </form>
       </div>
@@ -154,7 +154,7 @@
     const base = internal ? "/admin/internal/knowledge" : "/admin/knowledge";
     if (internal) {
       document.title = "Internal knowledge library · Vancouver Laser";
-      byId("add-file").querySelector("p").textContent = "Employee-only files: PDF, DOCX, TXT or Markdown. Up to 10 MB.";
+      byId("add-file").querySelector("p").textContent = "Select one or more employee-only PDF, DOCX, TXT or Markdown files. Up to 10 MB per file.";
       byId("add-page").querySelector("p").textContent = "Add a public Vancouver Laser URL to the employee library only.";
     }
     const selected = new Set();
@@ -362,9 +362,8 @@
       return token ? reloadAfter(result) : result;
     }
 
-    function upload(file, key, done) {
-      const path = "/files" + (key ? "?key=" + encodeURIComponent(key) : "");
-      return work("Reading and indexing " + file.name + "…", () => single(path, {
+    function fileRequest(file) {
+      return {
         method: "POST",
         headers: {
           "Content-Type": "application/octet-stream",
@@ -372,7 +371,48 @@
           ...(internal ? {} : {"X-Knowledge-Public": "yes"}),
         },
         body: file,
-      }, key ? "File replaced and indexed." : "File added and indexed.", done));
+      };
+    }
+
+    function upload(file, key, done) {
+      const path = "/files" + (key ? "?key=" + encodeURIComponent(key) : "");
+      return work("Reading and indexing " + file.name + "…", () => single(
+        path, fileRequest(file), key ? "File replaced and indexed." : "File added and indexed.", done,
+      ));
+    }
+
+    function uploadFiles(files, form) {
+      return work("Reading and indexing selected files…", async () => {
+        const results = [];
+        let completed = 0;
+        let attempted = 0;
+        let hasIssues = false;
+        // Knowledge changes share a backend write lock, so upload sequentially.
+        for (const [index, file] of files.entries()) {
+          if (!token) break;
+          feedback("Uploading " + (index + 1) + " / " + files.length + " · " + file.name);
+          attempted += 1;
+          try {
+            const data = await api("/files", fileRequest(file));
+            completed += 1;
+            results.push(file.name + " · " + (data.warning || "Uploaded and indexed."));
+            if (data.warning) hasIssues = true;
+          } catch (error) {
+            hasIssues = true;
+            results.push(file.name + " · " + error.message);
+          }
+        }
+        for (const file of files.slice(attempted)) {
+          results.push(file.name + " · Not uploaded. Sign in again before retrying.");
+        }
+        // Clear the selection to avoid uploading successful files again on retry.
+        form.reset();
+        const result = {
+          message: ["Uploaded and indexed " + completed + " of " + files.length + " files.", ...results].join("\n"),
+          error: hasIssues || completed !== files.length,
+        };
+        return token ? reloadAfter(result) : result;
+      });
     }
 
     byId("login").addEventListener("submit", (event) => {
@@ -400,10 +440,11 @@
     });
     byId("add-file").addEventListener("submit", (event) => {
       event.preventDefault();
+      if (busy) return;
       const form = event.currentTarget;
-      const file = byId("new-file").files[0];
-      if (file && (internal || confirm("Allow the website assistant to use this file in public chat answers?"))) {
-        upload(file, null, () => form.reset());
+      const files = Array.from(byId("new-file").files);
+      if (files.length && (internal || confirm("Allow the website assistant to use all " + files.length + " selected files in public chat answers?"))) {
+        return uploadFiles(files, form);
       }
     });
     byId("replace-file").addEventListener("submit", (event) => {
