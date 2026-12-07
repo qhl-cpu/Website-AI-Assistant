@@ -637,7 +637,7 @@
     const MAX_HISTORY_CHARS = 60000;
     const CONVERSATION_STORAGE_KEY = "vl_ai_conversation_state_v2";
     const EXPIRED_SESSION_GREETING =
-      "Your previous chat was cleared from this browser after 24 hours of inactivity. Follow-up requests already submitted to the clinic have not been deleted.";
+      "Your chat history was cleared after 24 hours of inactivity. If you requested a follow-up, the clinic still has your request.";
 
     const toggleButton = document.getElementById("vl-ai-toggle");
     const closeButton = document.getElementById("vl-ai-close");
@@ -745,6 +745,7 @@
       ensureActiveConversation();
       updateSessionChoice();
       if (sessionPaused || chatRequestInFlight || rateLimitTimerId !== null) return;
+      dismissSessionNotice();
       touchConversation();
       const requestGeneration = sessionGeneration;
       chatRequestInFlight = true;
@@ -764,6 +765,7 @@
       try {
         await refreshKnowledge(controller.signal);
         if (requestGeneration !== sessionGeneration) return;
+        dismissSessionNotice();
         requestSessionId = sessionId;
         requestKnowledgeVersion = conversationState.knowledgeVersion;
         userMessageElement = addMessage("user", userMessage);
@@ -1391,6 +1393,13 @@
       };
       sessionNotice.textContent = notices[conversationState.notice] || "";
       sessionNotice.hidden = !sessionNotice.textContent;
+    }
+
+    function dismissSessionNotice() {
+      if (!conversationState.notice) return;
+      conversationState.notice = null;
+      renderSessionNotice();
+      saveConversationState();
     }
 
     function readConversationState(initializing) {

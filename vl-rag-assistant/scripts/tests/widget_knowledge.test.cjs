@@ -73,7 +73,7 @@ async function widget(savedVersion = 'v1', options = {}) {
     return elements.get(id);
   };
   const env = {
-    version: 'v1', failCheck: false, requests: [], windowHandlers: {}, get,
+    version: options.version ?? 'v1', failCheck: false, requests: [], windowHandlers: {}, get,
     contacts: [],
     contactButtons: () => get('vl-ai-messages').findByClass('vl-ai-contact-open'),
     fireExpiryTimer: () => {
@@ -85,7 +85,7 @@ async function widget(savedVersion = 'v1', options = {}) {
     stored: () => JSON.parse(storage.get(key)),
     expire: () => storage.set(key, JSON.stringify({...env.stored(), lastActivityAt: now - 86400001})),
     advance: ms => { now += ms; },
-    reload: () => widget(env.version, {state: env.stored(), now}),
+    reload: () => widget(env.version, {state: env.stored(), now, version: env.version}),
     resume: () => get('vl-ai-continue').handlers.click(),
     newChat: () => get('vl-ai-start-new').handlers.click(),
     submit: async () => {
@@ -516,7 +516,7 @@ test('24 hours clears local transcript, AI history, contact draft, and follow-up
   assert.equal(env.contactButtons().length, 0);
   assert.ok(!env.get('vl-ai-messages').text().includes('MAPLE-4827'));
   assert.match(env.get('vl-ai-session-notice').text(), /24 hours/);
-  assert.match(env.get('vl-ai-session-notice').text(), /have not been deleted/);
+  assert.match(env.get('vl-ai-session-notice').text(), /If you requested a follow-up, the clinic still has your request\./);
   const restored = await env.reload();
   assert.match(restored.get('vl-ai-session-notice').text(), /24 hours/);
 });
@@ -528,6 +528,54 @@ test('expired history is cleared on reload even if browser timers never ran', as
   assert.deepEqual(restored.stored().history, []);
   assert.deepEqual(restored.stored().transcript, []);
   assert.match(restored.get('vl-ai-session-notice').text(), /24 hours/);
+});
+
+test('sending a new message immediately dismisses the expiry notice and keeps it hidden after reload', async () => {
+  const env = await widget();
+  env.advance(24 * 60 * 60 * 1000);
+  env.fireExpiryTimer();
+  assert.equal(env.get('vl-ai-session-notice').hidden, false);
+  let finish;
+  env.versionReply = () => new Promise(resolve => { finish = resolve; });
+  const pending = env.submit();
+  assert.equal(env.get('vl-ai-session-notice').hidden, true);
+  assert.equal(env.get('vl-ai-session-notice').textContent, '');
+  assert.equal(env.stored().notice, null);
+  finish({ok: true, json: async () => ({knowledge_version: 'v1'})});
+  await pending;
+  assert.equal(env.get('vl-ai-session-notice').hidden, true);
+  const restored = await env.reload();
+  assert.equal(restored.get('vl-ai-session-notice').hidden, true);
+});
+
+test('sending dismisses knowledge notices, including updates found before sending the question', async () => {
+  for (const updateOnOpen of [true, false]) {
+    const env = await widget();
+    env.version = 'v2';
+    if (updateOnOpen) {
+      await env.open();
+      assert.equal(env.get('vl-ai-session-notice').hidden, false);
+    }
+    await env.submit();
+    assert.equal(env.get('vl-ai-session-notice').hidden, true);
+    assert.equal(env.stored().notice, null);
+    assert.deepEqual(env.requests[0].history, []);
+    assert.equal((await env.reload()).get('vl-ai-session-notice').hidden, true);
+  }
+});
+
+test('typing or submitting an empty message does not dismiss a session notice', async () => {
+  const env = await widget();
+  env.advance(24 * 60 * 60 * 1000);
+  env.fireExpiryTimer();
+  env.get('vl-ai-input').value = 'draft';
+  env.get('vl-ai-input').handlers.input();
+  assert.equal(env.get('vl-ai-session-notice').hidden, false);
+  env.get('vl-ai-input').value = '   ';
+  await env.get('vl-ai-form').handlers.submit({preventDefault() {}});
+  assert.equal(env.get('vl-ai-session-notice').hidden, false);
+  assert.equal(env.stored().notice, 'expired');
+  assert.equal(env.requests.length, 0);
 });
 
 test('starting a new consultation clears drafts and local history', async () => {
