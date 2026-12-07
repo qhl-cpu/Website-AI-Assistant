@@ -138,6 +138,13 @@ updating it so traffic routing can be reviewed.
 - **Image pull fails in Azure:** the workflow's push identity and the Container
   App's image-pull identity are separate. Check the existing runtime registry
   authentication in the Container App.
+- **Revision mode cannot be read:** after subscription reactivation, resource
+  configuration may take time to recover. The workflow logs the returned mode
+  and retries empty results for about two minutes. It supports both nested and
+  flattened CLI output. A missing value is reported separately from a genuine
+  non-Single mode; the workflow never changes revision mode or traffic routing.
+  It also rejects missing revision names instead of treating two empty values
+  as a successful readiness check.
 
 This workflow updates the Python backend only. WordPress UI snippets and Qdrant
 knowledge ingestion remain separate update processes.

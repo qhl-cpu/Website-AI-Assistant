@@ -82,14 +82,29 @@ jobs:
       - name: Deploy a new Container App revision
         run: |
           az extension add --name containerapp --upgrade --only-show-errors
-          revision_mode=$(az containerapp show \
-            --name "$CONTAINER_APP_NAME" \
-            --resource-group "$RESOURCE_GROUP" \
-            --query properties.configuration.activeRevisionsMode --output tsv)
-          if [[ "$revision_mode" != "Single" ]]; then
-            printf '::error::This workflow expects Single revision mode; review traffic routing before deploying.\n'
-            exit 1
-          fi
+          # Resource properties can be temporarily absent during subscription recovery.
+          for attempt in {1..12}; do
+            revision_mode=$(az containerapp show \
+              --name "$CONTAINER_APP_NAME" \
+              --resource-group "$RESOURCE_GROUP" \
+              --query 'properties.configuration.activeRevisionsMode || configuration.activeRevisionsMode' --output tsv)
+            printf 'Container App revision mode: %s\n' "${revision_mode:-<empty>}"
+            case "$revision_mode" in
+              Single|single) break ;;
+              ""|None|none|null)
+                if [[ "$attempt" == 12 ]]; then
+                  printf '::error::Could not read the Container App revision mode. Check subscription and resource recovery before retrying.\n'
+                  exit 1
+                fi
+                printf '::notice::Waiting for Container App configuration to become available (%s/12).\n' "$attempt"
+                sleep 10
+                ;;
+              *)
+                printf '::error::Expected Single revision mode, received %s; review traffic routing before deploying.\n' "$revision_mode"
+                exit 1
+                ;;
+            esac
+          done
           az containerapp update \
             --name "$CONTAINER_APP_NAME" \
             --resource-group "$RESOURCE_GROUP" \
@@ -98,12 +113,16 @@ jobs:
           revision=$(az containerapp show \
             --name "$CONTAINER_APP_NAME" \
             --resource-group "$RESOURCE_GROUP" \
-            --query properties.latestRevisionName --output tsv)
+            --query 'properties.latestRevisionName || latestRevisionName' --output tsv)
+          if [[ -z "$revision" || "$revision" == "None" || "$revision" == "null" ]]; then
+            printf '::error::Could not read the deployed revision name; readiness cannot be verified.\n'
+            exit 1
+          fi
           for attempt in {1..30}; do
             ready_revision=$(az containerapp show \
               --name "$CONTAINER_APP_NAME" \
               --resource-group "$RESOURCE_GROUP" \
-              --query properties.latestReadyRevisionName --output tsv)
+              --query 'properties.latestReadyRevisionName || latestReadyRevisionName' --output tsv)
             if [[ "$ready_revision" == "$revision" ]]; then
               break
             fi
@@ -120,8 +139,8 @@ jobs:
           fqdn=$(az containerapp show \
             --name "$CONTAINER_APP_NAME" \
             --resource-group "$RESOURCE_GROUP" \
-            --query properties.configuration.ingress.fqdn --output tsv)
-          if [[ -z "$fqdn" ]]; then
+            --query 'properties.configuration.ingress.fqdn || configuration.ingress.fqdn' --output tsv)
+          if [[ -z "$fqdn" || "$fqdn" == "None" || "$fqdn" == "null" ]]; then
             printf '::error::The Container App has no ingress URL.\n'
             exit 1
           fi
