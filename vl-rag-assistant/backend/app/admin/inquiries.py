@@ -5,11 +5,12 @@ import secrets
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from app.admin.knowledge import require_admin, require_enabled
+from app import staff_auth
+from app.admin.knowledge import require_enabled
 from app.services import follow_up_service as follow_ups
 
 
@@ -25,21 +26,23 @@ class MoveInquiry(BaseModel):
 
 
 @router.get("", dependencies=[Depends(require_enabled)], response_class=HTMLResponse)
-def board_page():
+def board_page(request: Request):
+    if not staff_auth.has_staff_session(request):
+        return staff_auth.redirect_to_login("/admin/inquiries")
     nonce = secrets.token_urlsafe(24)
     page = Path(__file__).with_name("inquiries.html").read_text(encoding="utf-8")
     return HTMLResponse(page.replace("__CSP_NONCE__", nonce), headers={
         **NO_STORE,
         "Content-Security-Policy": (
             f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; "
-            "connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+            "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
         ),
-        "Referrer-Policy": "no-referrer",
+        "Referrer-Policy": "same-origin",
         "X-Content-Type-Options": "nosniff",
     })
 
 
-@router.get("/items", dependencies=[Depends(require_admin)])
+@router.get("/items", dependencies=[Depends(staff_auth.require_inquiry_access)])
 def items(
     status: Literal["todo", "done"] = "todo",
     limit: int = Query(default=50, ge=1, le=100),
@@ -52,7 +55,7 @@ def items(
         raise HTTPException(503, "Inquiries could not be loaded. Please try again.") from None
 
 
-@router.patch("/status", dependencies=[Depends(require_admin)])
+@router.patch("/status", dependencies=[Depends(staff_auth.require_inquiry_access)])
 def change_status(request: MoveInquiry):
     try:
         item = follow_ups.move_inquiry(request.session_id, request.status, request.expected_version)

@@ -338,7 +338,8 @@ class InternalAssistantTests(unittest.TestCase):
 
     def test_pages_have_distinct_labels_no_embedded_credentials_and_no_cache(self):
         for path in ("/internal", internal.ADMIN):
-            response = self.http.get(path)
+            with patch("app.staff_auth.has_staff_session", return_value=True):
+                response = self.http.get(path)
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.headers["cache-control"], "no-store")
             self.assertIn("frame-ancestors 'none'", response.headers["content-security-policy"])

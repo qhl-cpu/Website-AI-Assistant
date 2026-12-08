@@ -24,6 +24,7 @@
     .brand-mark { font-family: Georgia, serif; font-size: 1.65rem; color: #a3895c; border-right: 1px solid var(--line); padding-right: .85rem; }
     .brand-name { font-size: .87rem; font-weight: 650; }
     .staff-label { display: block; font-size: .68rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-top: .2rem; }
+    .tools form { margin: 0; }
     .tools { display: flex; align-items: center; gap: .65rem; }
     .home-link { text-decoration: none; font-size: .82rem; font-weight: 600; color: var(--green); padding: .5rem; white-space: nowrap; }
     main { padding: 42px 0 56px; }
@@ -32,10 +33,6 @@
     .intro { margin: 12px 0 0; color: var(--muted); font-size: .94rem; line-height: 1.6; }
     #feedback { min-height: 24px; margin: 18px 0 12px; font-size: .9rem; line-height: 1.5; color: var(--green); overflow-wrap: anywhere; }
     #feedback.error { color: #a13b32; }
-    #login { max-width: 520px; margin-top: 28px; padding: 28px; background: #fff; border: 1px solid var(--line); border-radius: 16px; }
-    #login label { display: block; font-size: .9rem; font-weight: 600; }
-    #token { display: block; width: 100%; border: 1px solid #ced6cb; border-radius: 8px; padding: .8rem; margin: 12px 0; }
-    #login small { display: block; margin-top: 14px; line-height: 1.6; color: var(--muted); }
     .board-meta { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 18px; color: var(--muted); font-size: .78rem; }
     .live { display: inline-flex; align-items: center; gap: 7px; }
     .live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #749b7d; }
@@ -84,18 +81,13 @@
 <body>
   <header><div class="wrap">
     <div class="brand"><span class="brand-mark" aria-hidden="true">VL</span><div><span class="brand-name">Vancouver Laser</span><span class="staff-label">Staff workspace</span></div></div>
-    <div class="tools"><a class="home-link" href="/apps">All apps</a><button id="refresh" type="button" hidden>Refresh board</button><button id="sign-out" type="button" hidden>Sign out</button></div>
+    <div class="tools"><a class="home-link" href="/apps">All apps</a><button id="refresh" type="button" hidden>Refresh board</button><form method="post" action="/apps/logout"><button type="submit">Sign out</button></form></div>
   </div></header>
   <main class="wrap">
     <p class="eyebrow">A little follow-up goes a long way</p>
     <h1>Website inquiries</h1>
     <p class="intro">Click a card to expand or collapse its consultation details.<br>Drag an inquiry to Done once you’ve contacted the visitor, or use the button inside its expanded card.</p>
-    <form id="login">
-      <label for="token">Administrator access token</label>
-      <input id="token" type="password" autocomplete="off" required>
-      <button class="primary" type="submit">Open inquiry board</button>
-      <small>Use the same administrator token as the public knowledge library. Access lasts until you sign out or close this page.</small>
-    </form>
+
     <p id="feedback" role="status" aria-live="polite"></p>
     <div id="workspace" hidden>
       <div class="board-meta"><span class="live">New website requests arrive in To Do · Refreshes every 30 seconds</span><span id="updated"></span></div>
@@ -121,7 +113,7 @@
     const limits = {todo: 50, done: 50};
     const expandedInquiries = new Set();
     let cardSequence = 0;
-    let token = "", busy = false, generation = 0, draggedId = null;
+    let busy = false, generation = 0, draggedId = null;
     let items = new Map();
     const dateFormat = new Intl.DateTimeFormat(undefined, {month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit"});
     function message(text, error = false) { $("feedback").textContent = text; $("feedback").classList.toggle("error", error); }
@@ -130,22 +122,21 @@
     function setBusy(value) {
       busy = value;
       $("refresh").disabled = value;
-      $("login").querySelector("button").disabled = value;
       document.querySelectorAll(".move,.load-more").forEach(button => button.disabled = value);
       document.querySelectorAll(".card").forEach(card => card.draggable = !value);
       $("board").setAttribute("aria-busy", String(value));
     }
-    function signOut() {
-      generation++; token = ""; draggedId = null; items.clear(); expandedInquiries.clear(); setBusy(false);
-      $("token").value = ""; $("login").hidden = false; $("workspace").hidden = true;
-      $("refresh").hidden = true; $("sign-out").hidden = true;
+    function clearWorkspace() {
+      generation++; draggedId = null; items.clear(); expandedInquiries.clear(); setBusy(false);
+      $("workspace").hidden = true;
+      $("refresh").hidden = true;
       statuses.forEach(status => { $(status + "-cards").replaceChildren(); $(status + "-count").textContent = "0"; limits[status] = 50; });
       document.querySelectorAll(".column").forEach(column => column.classList.remove("drop-target"));
     }
     async function api(path, options = {}) {
       const response = await fetch("/admin/inquiries" + path, {
-        ...options, cache: "no-store", signal: AbortSignal.timeout(20000),
-        headers: {Authorization: "Bearer " + token, ...options.headers}
+        ...options, credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(20000),
+        headers: {"X-Staff-Request": "1", ...options.headers}
       });
       const data = await response.json();
       if (!response.ok) {
@@ -156,7 +147,7 @@
       return data;
     }
     function handleError(error) {
-      if (error.status === 401) signOut();
+      if (error.status === 401) { clearWorkspace(); location.replace("/apps?next=%2Fadmin%2Finquiries"); }
       message(error.name === "TimeoutError" ? "The request timed out. Refresh the board before retrying." : error.message, true);
     }
     async function loadColumn(status) {
@@ -171,7 +162,7 @@
     async function refreshBoard() {
       const current = generation;
       const columns = await Promise.all(statuses.map(loadColumn));
-      if (current !== generation || !token) return false;
+      if (current !== generation) return false;
       items = new Map();
       columns.forEach(column => column.items.forEach(item => items.set(item.session_id, item)));
       columns.forEach((column, index) => {
@@ -188,8 +179,8 @@
         document.querySelector('[data-more="' + status + '"]').hidden = !column.has_more;
       });
       $("updated").textContent = "Updated " + new Intl.DateTimeFormat(undefined, {hour: "numeric", minute: "2-digit"}).format(new Date());
-      $("workspace").hidden = false; $("login").hidden = true;
-      $("refresh").hidden = false; $("sign-out").hidden = false;
+      $("workspace").hidden = false;
+      $("refresh").hidden = false;
       return true;
     }
     function renderCard(item) {
@@ -251,7 +242,7 @@
     }
     async function moveInquiry(id, destination) {
       const item = items.get(id);
-      if (!token || busy || !item || item.status === destination) return;
+      if (busy || !item || item.status === destination) return;
       const current = generation; setBusy(true); message("Saving move…");
       try {
         await api("/status", {method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify({session_id: id, status: destination, expected_version: item.status_version})});
@@ -260,29 +251,19 @@
           await refreshBoard();
           if (current === generation) message(item.name + " moved to " + (destination === "done" ? "Website Inquiry Done." : "Website Inquiry To Do."));
         } catch (error) {
-          if (current === generation) { if (error.status === 401) signOut(); message("The move was saved, but the board could not refresh. Refresh the board to see the latest status.", true); }
+          if (current === generation) { if (error.status === 401) { clearWorkspace(); location.replace("/apps?next=%2Fadmin%2Finquiries"); } message("The move was saved, but the board could not refresh. Refresh the board to see the latest status.", true); }
         }
       } catch (error) { if (current === generation) handleError(error); }
       finally { if (current === generation) setBusy(false); }
     }
     async function reload() {
-      if (!token || busy || draggedId) return;
+      if (busy || draggedId) return;
       const current = generation; setBusy(true);
       try { await refreshBoard(); if (current === generation) message(""); }
       catch (error) { if (current === generation) handleError(error); }
       finally { if (current === generation) setBusy(false); }
     }
-    $("login").addEventListener("submit", async event => {
-      event.preventDefault(); if (busy) return;
-      token = $("token").value.trim(); $("token").value = "";
-      if (!token) { message("Enter the administrator access token.", true); return; }
-      generation++; const current = generation; setBusy(true); message("Loading inquiries…");
-      try { await refreshBoard(); if (current === generation) message(""); }
-      catch (error) { if (current === generation) { signOut(); handleError(error); } }
-      finally { if (current === generation) setBusy(false); }
-    });
     $("refresh").addEventListener("click", reload);
-    $("sign-out").addEventListener("click", () => { signOut(); message("Signed out."); $("token").focus(); });
     document.querySelectorAll(".load-more").forEach(button => button.addEventListener("click", () => { if (!busy) { limits[button.dataset.more] += 50; reload(); } }));
     document.querySelectorAll(".column").forEach(column => {
       column.addEventListener("dragover", event => {
@@ -298,7 +279,10 @@
     });
     setInterval(() => { if (!document.hidden) reload(); }, 30000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) reload(); });
-    window.addEventListener("pagehide", signOut);
+    window.addEventListener("pagehide", clearWorkspace);
+    window.addEventListener("pageshow", reload);
+    message("Loading inquiries…");
+    reload();
   </script>
 </body>
 </html>

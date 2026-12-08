@@ -117,7 +117,8 @@ class InquiryBoardTests(unittest.TestCase):
 
     def test_page_is_a_private_shell_and_data_and_moves_require_admin(self):
         self.submit()
-        page = self.http.get("/admin/inquiries")
+        with patch("app.staff_auth.has_staff_session", return_value=True):
+            page = self.http.get("/admin/inquiries")
         self.assertEqual(page.status_code, 200)
         self.assertEqual(page.headers["Cache-Control"], "no-store")
         self.assertIn("frame-ancestors 'none'", page.headers["Content-Security-Policy"])

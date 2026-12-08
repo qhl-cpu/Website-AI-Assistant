@@ -30,8 +30,11 @@ class PortalTests(unittest.TestCase):
         self.http = TestClient(app)
         self.headers = {"Authorization": "Bearer portal-admin"}
 
-    def test_launcher_links_are_public_but_counts_require_authentication(self):
-        page = self.http.get("/apps")
+    def test_launcher_requires_login_and_counts_require_authentication(self):
+        login = self.http.get("/apps")
+        self.assertIn('action="/apps/login"', login.text)
+        with patch("app.staff_auth.has_staff_session", return_value=True):
+            page = self.http.get("/apps")
         self.assertEqual(page.status_code, 200)
         self.assertIn("private, no-store", page.headers["Cache-Control"])
         self.assertNotIn("__CSP_NONCE__", page.text)

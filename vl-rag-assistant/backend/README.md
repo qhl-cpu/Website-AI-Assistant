@@ -18,7 +18,32 @@ Inquiries**, and the **Internal AI Assistant**. The inquiry and assistant pages
 include an **All apps** link back to this home. The API's existing `/` status
 response is unchanged.
 
-Enter the public `KNOWLEDGE_ADMIN_TOKEN` to show the two numeric badges. Website
+Sign in at `/apps` with the workspace password. Set `STAFF_PORTAL_PASSWORD` in
+this backend's environment to use a dedicated password; when blank, the existing
+`KNOWLEDGE_ADMIN_TOKEN` is used as the password. A successful login opens the app
+home and creates a persistent, HttpOnly, host-only cookie with a fixed 20-hour
+lifetime. The cookie uses SameSite=Lax and Secure in production/HTTPS. Navigating
+to Website Inquiries or Internal AI Assistant, reloading, and reopening the
+browser reuse this session. Direct visits to either tool redirect to sign-in
+and then return to the requested tool. Note Tracker remains a separate site's
+sign-in; no cross-domain SSO is added.
+
+The sign-in page uses a native POST form with stable `username` and `password`
+fields and `autocomplete="current-password"` so Chrome can offer to save and
+fill the password according to the user's password-manager settings. The app
+does not store the password in localStorage or return it in page content.
+
+Only a hash of each random session token, its fixed expiry, and a credential
+version are stored in a separate `staff_sessions` table alongside inquiries in
+`FOLLOW_UP_DB_PATH`; use persistent storage as described below. Signing out
+revokes the server session, and changing the password invalidates old sessions.
+Session checks do not extend expiry. Cookie-authenticated changes require
+same-origin requests and a staff request header; native login/logout forms
+reject cross-origin submissions. Sign-in attempts are rate limited. This session
+grants the app home, inquiry board, and employee chat; public and internal
+knowledge editing still require their separate administrator bearer tokens.
+
+The home loads the two numeric badges automatically after login. Website
 Inquiries counts all records currently in To Do. Note Tracker counts records
 whose `follow_up_status` is `pending` and whose follow-up date is nonempty;
 completed follow-ups and records without a follow-up are excluded. This is
@@ -41,8 +66,8 @@ VL-AI-Doctor-Note project. Configure `NOTE_TRACKER_COUNTS_URL` only when overrid
 that endpoint on the same app origin. The home backend uses Basic authentication
 server-side, accepts a bounded numeric summary, and does not fetch clinical note
 contents or expose Note Tracker credentials to the browser. Credentials and
-badge values are not stored in browser storage. Each linked app retains its
-existing sign-in flow. Both applications still need their normal deployment
+badge values are not stored in browser storage. The browser stores the session
+cookie for 20 hours; each tool checks it on the server. Both applications still need their normal deployment
 before hosted counts can use the new endpoint; this feature does not deploy them.
 
 ## Contact follow-up
@@ -121,8 +146,8 @@ for staff follow-up; it does not send notifications or book appointments.
 
 ### Website inquiry board
 
-Open `/admin/inquiries` on the backend host and enter the same public
-`KNOWLEDGE_ADMIN_TOKEN` used by the public knowledge library. The standalone
+Open `/admin/inquiries` on the backend host after signing in at `/apps`.
+You are redirected to the shared sign-in page if your session has expired. The
 board has **Website Inquiry To Do** and **Website Inquiry Done** columns, each
 with its total record count (including records beyond the current page).
 Cards begin collapsed, showing only the visitor's name, received date, and
@@ -137,9 +162,9 @@ keeps its original contact details, consent, and consultation summary. A retry o
 the original public submission does not reset a completed inquiry.
 
 The page refreshes every 30 seconds while visible, with load-more controls for
-larger lists. Details and the access token stay in page memory and are cleared
-when signing out or leaving the page. The APIs at `/admin/inquiries/items` and
-`PATCH /admin/inquiries/status` require administrator authentication; responses
+larger lists. Contact details stay in page memory and clear when leaving the
+page. The APIs at `/admin/inquiries/items` and `PATCH /admin/inquiries/status`
+accept the shared staff session or the existing administrator bearer token; responses
 are not cached. Status versions reject stale moves from another browser tab.
 The page does not send emails, call visitors, or change Mindbody.
 
@@ -253,10 +278,11 @@ INTERNAL_KNOWLEDGE_ADMIN_TOKEN=<a different strong internal admin token>
 
 The collection must differ from `QDRANT_COLLECTION_NAME`, and all access tokens
 must differ from each other and `KNOWLEDGE_ADMIN_TOKEN`. Misconfiguration fails
-closed; empty tokens disable the relevant internal entry points. Employee and
-internal admin API calls require their respective `Authorization: Bearer …`
-headers. The employee token cannot administer knowledge, and the existing
-public admin token does not grant internal access. These are shared access
+closed; empty tokens disable the relevant internal entry points. Employee API
+calls accept the shared app-home session or the employee `Authorization: Bearer …`
+header. Internal admin API calls still require their own bearer token. The employee token cannot administer knowledge, and the existing
+public admin bearer token is not accepted directly by internal APIs. Browser
+users sign in with the workspace password described above. These are shared access
 tokens, not individual employee accounts or SSO.
 
 From the backend directory, inspect and then initialize the internal collection:
@@ -274,15 +300,17 @@ Restart the local backend and open:
 - Employee chat: `http://127.0.0.1:8000/internal`
 - Internal admin: `http://127.0.0.1:8000/admin/internal/knowledge`
 
-Use the employee token for chat and the internal admin token for uploads. The
+Sign in at `/apps` for browser chat; API clients can still use the employee
+bearer token. Use the separate internal admin token for uploads. The
 same PDF, DOCX, TXT and Markdown support and 20 MB upload limit apply. New
 webpages added here are indexed only in the internal collection. Public sources
 do not appear here and are maintained in the original public admin. A webpage
 needed in both libraries must be added and maintained separately in each.
 
-Employee conversations and access tokens stay in memory in their browser tab;
-they are never stored in localStorage or shared with the public widget. Sign-out
-or reload clears them. Each question checks the internal collection's knowledge
+Employee conversations stay in memory in their browser tab; they are never
+stored in localStorage or shared with the public widget. Leaving the page or
+reloading clears conversations; the 20-hour login session remains until expiry
+or explicit sign-out. Each question checks the internal collection's knowledge
 version; internal updates reset employee conversation context. Public updates do
 not reset employee conversations, and internal updates leave public conversations
 intact. Switching from the previous shared-library version also resets old employee

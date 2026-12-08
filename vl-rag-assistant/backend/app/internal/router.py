@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from app import staff_auth
 from app.admin.knowledge import PageInput, knowledge_page
 from app.core.config import (
     INTERNAL_KNOWLEDGE_ADMIN_TOKEN,
@@ -53,8 +54,11 @@ def require_internal_admin_enabled():
         raise HTTPException(404, "Not found.")
 
 
-def require_staff(authorization: str = Header(default="")):
+def require_staff(request: Request, authorization: str = Header(default="")):
     require_staff_enabled()
+    if not authorization:
+        staff_auth.require_session(request)
+        return
     if not secrets.compare_digest(authorization.encode(), f"Bearer {INTERNAL_STAFF_TOKEN}".encode()):
         raise HTTPException(401, "Enter the employee access token.")
 
@@ -72,7 +76,9 @@ def current_internal_knowledge_version() -> str:
 
 
 @router.get("/internal", dependencies=[Depends(require_staff_enabled)])
-def staff_page():
+def staff_page(request: Request):
+    if not staff_auth.has_staff_session(request):
+        return staff_auth.redirect_to_login("/internal")
     nonce = secrets.token_urlsafe(24)
     return HTMLResponse(
         Path(__file__).with_name("staff.html").read_text().replace("__CSP_NONCE__", nonce),
@@ -80,9 +86,9 @@ def staff_page():
             **NO_STORE,
             "Content-Security-Policy": (
                 f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; "
-                "connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+                "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
             ),
-            "Referrer-Policy": "no-referrer",
+            "Referrer-Policy": "same-origin",
         },
     )
 
