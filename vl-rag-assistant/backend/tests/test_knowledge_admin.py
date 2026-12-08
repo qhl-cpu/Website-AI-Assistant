@@ -363,6 +363,29 @@ class KnowledgeAdminTests(unittest.TestCase):
             self.assertEqual(self.http.get("/admin/knowledge").status_code, 404)
         self.embedding_api.assert_not_called()
 
+    def test_upload_accepts_20_mb_and_rejects_one_byte_over_before_indexing(self):
+        limit = 20 * 1024 * 1024
+        headers = {"X-Knowledge-Filename": "large.docx", "X-Knowledge-Public": "yes"}
+        with patch.object(service, "upload_file", return_value=None) as upload:
+            response = self.http.post("/admin/knowledge/files", headers=headers, content=b"x" * limit)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(len(upload.call_args.args[2]), limit)
+            upload.reset_mock()
+            response = self.http.post("/admin/knowledge/files", headers=headers, content=b"x" * (limit + 1))
+            self.assertEqual(response.status_code, 413)
+            self.assertIn("20 MB", response.json()["detail"])
+            upload.assert_not_called()
+
+    def test_document_reader_accepts_20_mb_and_rejects_larger_files(self):
+        limit = 20 * 1024 * 1024
+        with patch.object(managed_content, "read_docx", return_value="Extracted policy text") as extract:
+            self.assertEqual(read_file("large.docx", b"x" * limit)["content"], "Extracted policy text")
+            extract.assert_called_once()
+            extract.reset_mock()
+            with self.assertRaisesRegex(ContentError, "20 MB"):
+                read_file("large.docx", b"x" * (limit + 1))
+            extract.assert_not_called()
+
     def test_strict_collection_can_be_previewed_before_index_setup(self):
         strict = models.StrictModeConfig(enabled=True, unindexed_filtering_retrieve=False)
         info = self.store.get_collection("knowledge-test")

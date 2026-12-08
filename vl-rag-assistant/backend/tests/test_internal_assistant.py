@@ -119,6 +119,20 @@ class InternalAssistantTests(unittest.TestCase):
         self.assertNotIn("Public service information", context)
         self.assertIn("staff-policy.txt", [source["title"] for source in sources])
 
+    def test_internal_upload_accepts_20_mb_and_rejects_one_byte_over(self):
+        limit = 20 * 1024 * 1024
+        headers = {**self.admin_headers, "X-Knowledge-Filename": "large.docx"}
+        with patch.object(knowledge, "upload_file", return_value=None) as upload:
+            response = self.http.post(internal.ADMIN + "/files", headers=headers, content=b"x" * limit)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(len(upload.call_args.args[2]), limit)
+            self.assertEqual(upload.call_args.kwargs["collection_name"], "staff-test")
+            upload.reset_mock()
+            response = self.http.post(internal.ADMIN + "/files", headers=headers, content=b"x" * (limit + 1))
+            self.assertEqual(response.status_code, 413)
+            self.assertIn("20 MB", response.json()["detail"])
+            upload.assert_not_called()
+
     def test_internal_admin_lists_only_staff_sources_and_cannot_mutate_public_sources(self):
         self.assertEqual(self.sources(), [])
         self.assertEqual(self.upload().status_code, 200)

@@ -136,7 +136,7 @@ embeddings. The API checks the indexes before permitting edits in strict mode.
   After replacing expired campaign content, verify answers in a new chat so
   earlier conversation messages do not reintroduce the old offers.
 - **Upload files** accepts PDF with selectable text, DOCX, UTF-8 TXT, or Markdown
-  (up to 10 MB per file). Select multiple files to upload and index them in
+  (up to 20 MB per file). Select multiple files to upload and index them in
   sequence. Progress and a result for each file are shown; a failed file does
   not stop the remaining uploads unless authentication expires. Successfully
   uploaded files remain indexed. After a partial failure, select only the files
@@ -212,7 +212,7 @@ Restart the local backend and open:
 - Internal admin: `http://127.0.0.1:8000/admin/internal/knowledge`
 
 Use the employee token for chat and the internal admin token for uploads. The
-same PDF, DOCX, TXT and Markdown support and 10 MB upload limit apply. New
+same PDF, DOCX, TXT and Markdown support and 20 MB upload limit apply. New
 webpages added here are indexed only in the internal collection. Public sources
 do not appear here and are maintained in the original public admin. A webpage
 needed in both libraries must be added and maintained separately in each.

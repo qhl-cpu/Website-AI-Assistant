@@ -124,12 +124,12 @@ test('internal uploads stay in the employee library and need no public consent',
 });
 
 test('one rejected file does not stop later uploads or hide successful results', async () => {
-  const env = await library({replies: [{}, {status: 422, detail: 'Files must be 10 MB or smaller.'}, {}]});
+  const env = await library({replies: [{}, {status: 422, detail: 'Files must be 20 MB or smaller.'}, {}]});
   await env.submit(files);
   assert.equal(env.uploads().length, 3);
   const message = env.get('feedback').textContent;
   assert.match(message, /Uploaded and indexed 2 of 3 files/);
-  assert.ok(message.includes('员工培训.docx · Files must be 10 MB or smaller.'));
+  assert.ok(message.includes('员工培训.docx · Files must be 20 MB or smaller.'));
   assert.ok(message.includes('notes.md · Uploaded and indexed.'));
   assert.equal(env.get('new-file').files.length, 0);
 });

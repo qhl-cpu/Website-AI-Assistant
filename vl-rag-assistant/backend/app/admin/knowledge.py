@@ -131,7 +131,7 @@ async def upload_file(
     body = bytearray()
     async for part in request.stream():
         if len(body) + len(part) > MAX_UPLOAD_BYTES:
-            raise HTTPException(413, "Files must be 10 MB or smaller.")
+            raise HTTPException(413, "Files must be 20 MB or smaller.")
         body.extend(part)
     return await run_in_threadpool(
         run_change, knowledge.upload_file, unquote(x_knowledge_filename), bytes(body),

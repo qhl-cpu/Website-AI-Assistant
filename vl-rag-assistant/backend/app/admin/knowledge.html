@@ -107,7 +107,7 @@
         </form>
         <form class="panel" id="add-file">
           <h2>Upload files</h2>
-          <p>Select one or more PDF, DOCX, TXT or Markdown files. Up to 10 MB per file.</p>
+          <p>Select one or more PDF, DOCX, TXT or Markdown files. Up to 20 MB per file.</p>
           <input id="new-file" type="file" aria-label="Files to upload" accept=".pdf,.docx,.txt,.md,.markdown" multiple required>
           <button class="primary">Upload and index</button>
         </form>
@@ -154,7 +154,7 @@
     const base = internal ? "/admin/internal/knowledge" : "/admin/knowledge";
     if (internal) {
       document.title = "Internal knowledge library · Vancouver Laser";
-      byId("add-file").querySelector("p").textContent = "Select one or more employee-only PDF, DOCX, TXT or Markdown files. Up to 10 MB per file.";
+      byId("add-file").querySelector("p").textContent = "Select one or more employee-only PDF, DOCX, TXT or Markdown files. Up to 20 MB per file.";
       byId("add-page").querySelector("p").textContent = "Add a public Vancouver Laser URL to the employee library only.";
     }
     const selected = new Set();

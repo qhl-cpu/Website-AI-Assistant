@@ -28,7 +28,7 @@ PAGE_HOSTS = {"www.vancouverlaser.com", "vancouverlaser.com"}
 WORDPRESS_TYPES = {"pages", "treatment", "concern", "posts"}
 WORDPRESS_ITEM = re.compile(r"/wp-json/wp/v2/(pages|treatment|concern|posts)/([1-9][0-9]*)/?")
 MAX_DOWNLOAD_BYTES = 4 * 1024 * 1024
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_TEXT_CHARS = 600_000
 MAX_CHUNKS = 500
 
@@ -169,7 +169,7 @@ def read_file(filename: str, data: bytes) -> dict:
     filename = Path(filename.replace("\\", "/")).name
     suffix = Path(filename).suffix.lower()
     if len(data) > MAX_UPLOAD_BYTES:
-        raise ContentError("Files must be 10 MB or smaller.")
+        raise ContentError("Files must be 20 MB or smaller.")
     try:
         if suffix == ".pdf":
             content = read_pdf(data)
