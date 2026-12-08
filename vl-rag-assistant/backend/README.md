@@ -85,6 +85,30 @@ token. Responses are marked `Cache-Control: no-store`; contact records are
 never included in public chat or search responses. This feature stores requests
 for staff follow-up; it does not send notifications or book appointments.
 
+### Website inquiry board
+
+Open `/admin/inquiries` on the backend host and enter the same public
+`KNOWLEDGE_ADMIN_TOKEN` used by the public knowledge library. The standalone
+board has **Website Inquiry To Do** and **Website Inquiry Done** columns, each
+with its total record count (including records beyond the current page).
+New website submissions automatically enter To Do. Drag cards between columns,
+or use their buttons on touch devices and with a keyboard. A successful move is
+saved to SQLite; Done records include their completion time. Reopening an inquiry
+keeps its original contact details, consent, and consultation summary. A retry of
+the original public submission does not reset a completed inquiry.
+
+The page refreshes every 30 seconds while visible, with load-more controls for
+larger lists. Details and the access token stay in page memory and are cleared
+when signing out or leaving the page. The APIs at `/admin/inquiries/items` and
+`PATCH /admin/inquiries/status` require administrator authentication; responses
+are not cached. Status versions reject stale moves from another browser tab.
+The page does not send emails, call visitors, or change Mindbody.
+
+Existing databases are upgraded without deleting contacts; existing records
+start in To Do. The upgrade runs against the configured `FOLLOW_UP_DB_PATH`,
+which still needs durable storage for hosted use. No storage or deployment is
+provisioned by this change.
+
 Local regression checks (no external model or database calls):
 
 ```sh

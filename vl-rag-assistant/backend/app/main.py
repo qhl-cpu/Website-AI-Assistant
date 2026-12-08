@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.admin.knowledge import router as knowledge_admin_router, require_admin
+from app.admin.inquiries import router as inquiries_admin_router
 from app.core.config import (
     ALLOWED_ORIGINS,
     CHAT_IP_DAILY_REQUESTS,
@@ -96,6 +97,7 @@ app = FastAPI(
 )
 
 app.include_router(knowledge_admin_router)
+app.include_router(inquiries_admin_router)
 app.include_router(internal_router)
 
 app.add_middleware(

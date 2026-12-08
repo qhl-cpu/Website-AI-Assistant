@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Website inquiries · Vancouver Laser</title>
+  <style nonce="__CSP_NONCE__">
+    :root { color-scheme: light; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #292d2b; background: #f6f7f4; --muted: #69716b; --line: #e0e5dd; --green: #38614e; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    button, input { font: inherit; }
+    button { cursor: pointer; border: 1px solid var(--line); border-radius: 9px; padding: .65rem .95rem; background: #fff; color: inherit; font-size: .88rem; font-weight: 600; }
+    button:hover:not(:disabled) { background: #edf2eb; border-color: #b1c2b1; }
+    button:disabled { opacity: .5; cursor: default; }
+    button:focus-visible, input:focus-visible, a:focus-visible, article:focus-visible { outline: 3px solid #729e87; outline-offset: 3px; }
+    .primary { color: #fff; background: var(--green); border-color: var(--green); }
+    .primary:hover:not(:disabled) { color: var(--green); }
+    header { background: #fff; border-bottom: 1px solid var(--line); }
+    .wrap { width: min(1280px, calc(100% - 64px)); margin: auto; }
+    header .wrap { display: flex; align-items: center; justify-content: space-between; min-height: 76px; gap: 1rem; }
+    .brand { display: flex; align-items: center; gap: .85rem; }
+    .brand-mark { font-family: Georgia, serif; font-size: 1.65rem; color: #a3895c; border-right: 1px solid var(--line); padding-right: .85rem; }
+    .brand-name { font-size: .87rem; font-weight: 650; }
+    .staff-label { display: block; font-size: .68rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-top: .2rem; }
+    .tools { display: flex; align-items: center; gap: .65rem; }
+    main { padding: 42px 0 56px; }
+    .eyebrow { margin: 0 0 10px; font-size: .72rem; font-weight: 650; letter-spacing: .14em; color: var(--green); text-transform: uppercase; }
+    h1 { font-size: clamp(2rem, 4vw, 2.65rem); font-weight: 650; letter-spacing: -.045em; margin: 0; }
+    .intro { margin: 12px 0 0; color: var(--muted); font-size: .94rem; line-height: 1.6; }
+    #feedback { min-height: 24px; margin: 18px 0 12px; font-size: .9rem; line-height: 1.5; color: var(--green); overflow-wrap: anywhere; }
+    #feedback.error { color: #a13b32; }
+    #login { max-width: 520px; margin-top: 28px; padding: 28px; background: #fff; border: 1px solid var(--line); border-radius: 16px; }
+    #login label { display: block; font-size: .9rem; font-weight: 600; }
+    #token { display: block; width: 100%; border: 1px solid #ced6cb; border-radius: 8px; padding: .8rem; margin: 12px 0; }
+    #login small { display: block; margin-top: 14px; line-height: 1.6; color: var(--muted); }
+    .board-meta { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 18px; color: var(--muted); font-size: .78rem; }
+    .live { display: inline-flex; align-items: center; gap: 7px; }
+    .live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #749b7d; }
+    .board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
+    .column { border: 1px solid var(--line); border-radius: 16px; background: #eef1eb; min-width: 0; transition: background .15s, border-color .15s; }
+    .column.done { background: #edf2ef; }
+    .column.drop-target { background: #dce9dc; border-color: #729e87; box-shadow: 0 0 0 2px #729e8733; }
+    .column-head { display: flex; align-items: center; gap: 10px; padding: 22px 22px 8px; }
+    .status-dot { width: 9px; height: 9px; background: #b68d45; border-radius: 50%; flex-shrink: 0; }
+    .done .status-dot { background: #608d73; }
+    h2 { font-size: 1rem; letter-spacing: -.02em; margin: 0; font-weight: 650; }
+    .count { margin-left: auto; display: inline-flex; justify-content: center; align-items: center; min-width: 31px; height: 27px; padding: 0 8px; border-radius: 8px; background: #fff; border: 1px solid #dce2d7; font-size: .83rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .column-help { padding: 0 22px; margin: 0 0 15px; font-size: .77rem; color: var(--muted); line-height: 1.5; }
+    .cards { display: flex; flex-direction: column; gap: 14px; padding: 0 14px 14px; min-height: 270px; }
+    .card { border: 1px solid #dfe4da; border-radius: 12px; padding: 20px; background: #fff; box-shadow: 0 2px 4px #24332504; min-width: 0; }
+    .card[draggable="true"] { cursor: grab; }
+    .card.dragging { opacity: .45; }
+    .person { display: flex; align-items: center; gap: 11px; }
+    .avatar { width: 37px; height: 37px; border-radius: 10px; display: grid; place-items: center; background: #f3eee3; color: #8a7148; font-size: .79rem; font-weight: 650; flex-shrink: 0; }
+    .done .avatar { background: #edf4ef; color: #4f765e; }
+    h3 { margin: 0; font-size: .97rem; font-weight: 650; overflow-wrap: anywhere; }
+    .date { display: block; margin-top: 4px; color: var(--muted); font-size: .72rem; }
+    .grip { margin-left: auto; color: #a2aaa0; font-size: 1.15rem; letter-spacing: -3px; padding-left: 10px; }
+    .contacts { display: grid; gap: 8px; margin: 18px 0; }
+    .contact { display: flex; gap: 10px; align-items: baseline; font-size: .85rem; min-width: 0; }
+    .contact-label { color: var(--muted); font-size: .72rem; min-width: 38px; }
+    a { color: #3e6551; text-underline-offset: 3px; overflow-wrap: anywhere; }
+    .summary { border-top: 1px solid #edf0e9; padding-top: 14px; }
+    .summary-label { font-size: .67rem; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; font-weight: 650; }
+    .summary p { font-size: .85rem; line-height: 1.65; margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .card-footer { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-top: 18px; }
+    .consent { font-size: .69rem; color: var(--muted); }
+    .move { padding: .5rem .7rem; font-size: .75rem; color: var(--green); background: #f6f9f4; border-color: #dce7d7; }
+    .empty { text-align: center; padding: 60px 15px; margin: auto; color: var(--muted); }
+    .empty strong { display: block; font-size: .9rem; color: #58635a; margin-bottom: 9px; }
+    .empty p { font-size: .79rem; margin: 0; line-height: 1.6; }
+    .load-more { display: block; margin: 0 auto 16px; font-size: .78rem; }
+    footer { font-size: .72rem; line-height: 1.6; color: var(--muted); margin-top: 20px; }
+    @media (max-width: 760px) { .wrap { width: calc(100% - 28px); } main { padding-top: 28px; } .board { grid-template-columns: minmax(0, 1fr); gap: 20px; } .column-head { padding-left: 18px; padding-right: 18px; } .column-help { padding: 0 18px; } .board-meta { flex-wrap: wrap; } header .wrap { flex-wrap: wrap; padding: 12px 0; } .brand { flex-shrink: 0; } .brand-name { font-size: .76rem; white-space: nowrap; } .staff-label { font-size: .58rem; letter-spacing: .08em; white-space: nowrap; } .tools { gap: 6px; } .tools button { font-size: .74rem; padding: .55rem .6rem; white-space: nowrap; } button { padding: .6rem .7rem; } }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  </style>
+</head>
+<body>
+  <header><div class="wrap">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">VL</span><div><span class="brand-name">Vancouver Laser</span><span class="staff-label">Staff workspace</span></div></div>
+    <div class="tools"><button id="refresh" type="button" hidden>Refresh board</button><button id="sign-out" type="button" hidden>Sign out</button></div>
+  </div></header>
+  <main class="wrap">
+    <p class="eyebrow">A little follow-up goes a long way</p>
+    <h1>Website inquiries</h1>
+    <p class="intro">Your website conversations, ready for a personal follow-up.<br>Drag an inquiry to Done once you’ve contacted the visitor, or use the button on its card.</p>
+    <form id="login">
+      <label for="token">Administrator access token</label>
+      <input id="token" type="password" autocomplete="off" required>
+      <button class="primary" type="submit">Open inquiry board</button>
+      <small>Use the same administrator token as the public knowledge library. Access lasts until you sign out or close this page.</small>
+    </form>
+    <p id="feedback" role="status" aria-live="polite"></p>
+    <div id="workspace" hidden>
+      <div class="board-meta"><span class="live">New website requests arrive in To Do · Refreshes every 30 seconds</span><span id="updated"></span></div>
+      <div class="board" id="board" aria-label="Website inquiry board">
+        <section class="column" data-status="todo" aria-labelledby="todo-title">
+          <div class="column-head"><span class="status-dot" aria-hidden="true"></span><h2 id="todo-title">Website Inquiry To Do</h2><span class="count" id="todo-count" aria-label="To Do inquiry count">0</span></div>
+          <p class="column-help">New requests waiting for a follow-up.</p>
+          <div class="cards" id="todo-cards"></div><button class="load-more" data-more="todo" hidden>Load more inquiries</button>
+        </section>
+        <section class="column done" data-status="done" aria-labelledby="done-title">
+          <div class="column-head"><span class="status-dot" aria-hidden="true"></span><h2 id="done-title">Website Inquiry Done</h2><span class="count" id="done-count" aria-label="Done inquiry count">0</span></div>
+          <p class="column-help">Visitors your team has already contacted.</p>
+          <div class="cards" id="done-cards"></div><button class="load-more" data-more="done" hidden>Load more inquiries</button>
+        </section>
+      </div>
+      <footer>Counts include all inquiries in each column. Moving a card saves its status and keeps the visitor’s details and consultation summary.</footer>
+    </div>
+  </main>
+  <script nonce="__CSP_NONCE__">
+    "use strict";
+    const $ = id => document.getElementById(id);
+    const statuses = ["todo", "done"];
+    const limits = {todo: 50, done: 50};
+    let token = "", busy = false, generation = 0, draggedId = null;
+    let items = new Map();
+    const dateFormat = new Intl.DateTimeFormat(undefined, {month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit"});
+    function message(text, error = false) { $("feedback").textContent = text; $("feedback").classList.toggle("error", error); }
+    function date(value) { const parsed = new Date(value); return Number.isNaN(parsed.getTime()) ? "Date unavailable" : dateFormat.format(parsed); }
+    function node(tag, className, text) { const element = document.createElement(tag); if (className) element.className = className; if (text !== undefined) element.textContent = text; return element; }
+    function setBusy(value) {
+      busy = value;
+      $("refresh").disabled = value;
+      $("login").querySelector("button").disabled = value;
+      document.querySelectorAll(".move,.load-more").forEach(button => button.disabled = value);
+      document.querySelectorAll(".card").forEach(card => card.draggable = !value);
+      $("board").setAttribute("aria-busy", String(value));
+    }
+    function signOut() {
+      generation++; token = ""; draggedId = null; items.clear(); setBusy(false);
+      $("token").value = ""; $("login").hidden = false; $("workspace").hidden = true;
+      $("refresh").hidden = true; $("sign-out").hidden = true;
+      statuses.forEach(status => { $(status + "-cards").replaceChildren(); $(status + "-count").textContent = "0"; limits[status] = 50; });
+      document.querySelectorAll(".column").forEach(column => column.classList.remove("drop-target"));
+    }
+    async function api(path, options = {}) {
+      const response = await fetch("/admin/inquiries" + path, {
+        ...options, cache: "no-store", signal: AbortSignal.timeout(20000),
+        headers: {Authorization: "Bearer " + token, ...options.headers}
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        const error = new Error(typeof data.detail === "string" ? data.detail : "The request could not be completed.");
+        error.status = response.status;
+        throw error;
+      }
+      return data;
+    }
+    function handleError(error) {
+      if (error.status === 401) signOut();
+      message(error.name === "TimeoutError" ? "The request timed out. Refresh the board before retrying." : error.message, true);
+    }
+    async function loadColumn(status) {
+      const result = {items: [], counts: {todo: 0, done: 0}, has_more: false};
+      for (let offset = 0; offset < limits[status]; offset += 100) {
+        const page = await api("/items?status=" + status + "&limit=" + Math.min(100, limits[status] - offset) + "&offset=" + offset);
+        result.items.push(...page.items); result.counts = page.counts; result.has_more = page.has_more;
+        if (!page.has_more) break;
+      }
+      return result;
+    }
+    async function refreshBoard() {
+      const current = generation;
+      const columns = await Promise.all(statuses.map(loadColumn));
+      if (current !== generation || !token) return false;
+      items = new Map();
+      columns.forEach(column => column.items.forEach(item => items.set(item.session_id, item)));
+      columns.forEach((column, index) => {
+        const status = statuses[index];
+        const cards = $(status + "-cards"); cards.replaceChildren();
+        // Both paginated reads report database totals, rather than the number of
+        // cards loaded into this browser. Each column uses its own latest count.
+        $(status + "-count").textContent = String(column.counts[status]);
+        if (!column.items.length) {
+          const empty = node("div", "empty");
+          empty.append(node("strong", "", status === "todo" ? "All caught up" : "Follow-ups will appear here"), node("p", "", status === "todo" ? "New website inquiries will arrive here automatically." : "Move an inquiry here after contacting the visitor."));
+          cards.append(empty);
+        } else column.items.forEach(item => cards.append(renderCard(item)));
+        document.querySelector('[data-more="' + status + '"]').hidden = !column.has_more;
+      });
+      $("updated").textContent = "Updated " + new Intl.DateTimeFormat(undefined, {hour: "numeric", minute: "2-digit"}).format(new Date());
+      $("workspace").hidden = false; $("login").hidden = true;
+      $("refresh").hidden = false; $("sign-out").hidden = false;
+      return true;
+    }
+    function renderCard(item) {
+      const card = node("article", "card"); card.draggable = !busy; card.tabIndex = 0;
+      card.dataset.id = item.session_id; card.setAttribute("aria-label", item.name + ", " + (item.status === "todo" ? "To Do" : "Done"));
+      const person = node("div", "person");
+      const initials = item.name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0] || "").join("").toUpperCase();
+      const identity = node("div", ""); identity.append(node("h3", "", item.name));
+      const received = node("time", "date", "Received " + date(item.created_at)); received.dateTime = item.created_at; identity.append(received);
+      const grip = node("span", "grip", "⠿"); grip.setAttribute("aria-hidden", "true");
+      person.append(node("div", "avatar", initials), identity, grip); card.append(person);
+      const contacts = node("div", "contacts");
+      for (const [label, value, href] of [["Email", item.email, "mailto:" + item.email], ["Phone", item.phone, "tel:" + item.phone.replace(/[^+0-9]/g, "")]]) {
+        if (!value) continue;
+        const row = node("div", "contact"); const link = node("a", "", value); link.href = href;
+        link.addEventListener("dragstart", event => event.stopPropagation());
+        row.append(node("span", "contact-label", label), link); contacts.append(row);
+      }
+      card.append(contacts);
+      const summary = node("div", "summary"); summary.append(node("span", "summary-label", "Consultation summary"), node("p", "", item.session_summary)); card.append(summary);
+      const footer = node("div", "card-footer");
+      const consent = node("span", "consent", item.completed_at ? "Completed " + date(item.completed_at) : "✓ Follow-up consent received");
+      consent.title = "Consent received " + date(item.consent_at);
+      const move = node("button", "move", item.status === "todo" ? "Mark as done →" : "← Move to To Do"); move.type = "button"; move.disabled = busy;
+      move.setAttribute("aria-label", (item.status === "todo" ? "Mark " : "Move ") + item.name + (item.status === "todo" ? " as done" : " to To Do"));
+      move.addEventListener("click", () => moveInquiry(item.session_id, item.status === "todo" ? "done" : "todo"));
+      footer.append(consent, move); card.append(footer);
+      card.addEventListener("dragstart", event => {
+        if (busy || event.target.closest("a,button")) { event.preventDefault(); return; }
+        draggedId = item.session_id; event.dataTransfer.setData("text/plain", item.session_id); event.dataTransfer.effectAllowed = "move"; card.classList.add("dragging");
+      });
+      card.addEventListener("dragend", () => { draggedId = null; card.classList.remove("dragging"); document.querySelectorAll(".column").forEach(column => column.classList.remove("drop-target")); });
+      return card;
+    }
+    async function moveInquiry(id, destination) {
+      const item = items.get(id);
+      if (!token || busy || !item || item.status === destination) return;
+      const current = generation; setBusy(true); message("Saving move…");
+      try {
+        await api("/status", {method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify({session_id: id, status: destination, expected_version: item.status_version})});
+        if (current !== generation) return;
+        try {
+          await refreshBoard();
+          if (current === generation) message(item.name + " moved to " + (destination === "done" ? "Website Inquiry Done." : "Website Inquiry To Do."));
+        } catch (error) {
+          if (current === generation) { if (error.status === 401) signOut(); message("The move was saved, but the board could not refresh. Refresh the board to see the latest status.", true); }
+        }
+      } catch (error) { if (current === generation) handleError(error); }
+      finally { if (current === generation) setBusy(false); }
+    }
+    async function reload() {
+      if (!token || busy || draggedId) return;
+      const current = generation; setBusy(true);
+      try { await refreshBoard(); if (current === generation) message(""); }
+      catch (error) { if (current === generation) handleError(error); }
+      finally { if (current === generation) setBusy(false); }
+    }
+    $("login").addEventListener("submit", async event => {
+      event.preventDefault(); if (busy) return;
+      token = $("token").value.trim(); $("token").value = "";
+      if (!token) { message("Enter the administrator access token.", true); return; }
+      generation++; const current = generation; setBusy(true); message("Loading inquiries…");
+      try { await refreshBoard(); if (current === generation) message(""); }
+      catch (error) { if (current === generation) { signOut(); handleError(error); } }
+      finally { if (current === generation) setBusy(false); }
+    });
+    $("refresh").addEventListener("click", reload);
+    $("sign-out").addEventListener("click", () => { signOut(); message("Signed out."); $("token").focus(); });
+    document.querySelectorAll(".load-more").forEach(button => button.addEventListener("click", () => { if (!busy) { limits[button.dataset.more] += 50; reload(); } }));
+    document.querySelectorAll(".column").forEach(column => {
+      column.addEventListener("dragover", event => {
+        const item = items.get(draggedId);
+        if (!busy && item && item.status !== column.dataset.status) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; column.classList.add("drop-target"); }
+      });
+      column.addEventListener("dragleave", event => { if (!column.contains(event.relatedTarget)) column.classList.remove("drop-target"); });
+      column.addEventListener("drop", event => {
+        event.preventDefault(); column.classList.remove("drop-target");
+        const id = draggedId; draggedId = null;
+        if (id) moveInquiry(id, column.dataset.status);
+      });
+    });
+    setInterval(() => { if (!document.hidden) reload(); }, 30000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) reload(); });
+    window.addEventListener("pagehide", signOut);
+  </script>
+</body>
+</html>
