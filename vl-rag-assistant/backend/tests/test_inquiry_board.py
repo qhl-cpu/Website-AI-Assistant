@@ -1,3 +1,4 @@
+import os
 import sqlite3
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,6 +17,7 @@ class InquiryBoardTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.db_path = Path(directory.name) / "inquiries.sqlite3"
         for replacement in (
+            patch.dict(os.environ, {"INQUIRY_NOTIFICATION_TO": ""}),
             patch.object(follow_ups, "FOLLOW_UP_DB_PATH", self.db_path),
             patch("app.admin.knowledge.KNOWLEDGE_ADMIN_TOKEN", "board-admin"),
             patch("app.main.follow_up_rate_limiter.enabled", False),

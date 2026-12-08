@@ -17,6 +17,7 @@ class StaffSessionTests(unittest.TestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         for replacement in (
+            patch.dict(os.environ, {"INQUIRY_NOTIFICATION_TO": ""}),
             patch.object(follow_ups, "FOLLOW_UP_DB_PATH", Path(directory.name) / "staff.sqlite3"),
             patch.dict(os.environ, {"STAFF_PORTAL_PASSWORD": "workspace-test-password"}),
             patch("app.admin.knowledge.KNOWLEDGE_ADMIN_TOKEN", "public-admin"),

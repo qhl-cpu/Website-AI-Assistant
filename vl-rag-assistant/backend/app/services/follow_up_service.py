@@ -84,6 +84,18 @@ def connect():
             connection.execute("ALTER TABLE follow_ups ADD COLUMN completed_at TEXT")
         if "status_version" not in columns:
             connection.execute("ALTER TABLE follow_ups ADD COLUMN status_version INTEGER NOT NULL DEFAULT 0")
+        # Only new submissions are enqueued; upgrading must not email historical contacts.
+        connection.execute("""
+        CREATE TABLE IF NOT EXISTS inquiry_notifications (
+            session_id TEXT PRIMARY KEY,
+            state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending', 'sending', 'sent')),
+            attempts INTEGER NOT NULL DEFAULT 0,
+            next_attempt_at REAL NOT NULL DEFAULT 0,
+            lease_token TEXT,
+            lease_until REAL NOT NULL DEFAULT 0,
+            sent_at TEXT
+        )
+        """)
     return connection
 
 
@@ -98,12 +110,17 @@ def save_follow_up(request: FollowUpRequest) -> None:
     summary = generate_session_summary(request)
     now = datetime.now(timezone.utc).isoformat()
     with closing(connect()) as connection, connection:
-        connection.execute(
+        inserted = connection.execute(
             "INSERT OR IGNORE INTO follow_ups "
             "(session_id, name, email, phone, session_summary, consent_at, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (request.session_id, request.name, request.email, request.phone, summary, now, now),
         )
+        if inserted.rowcount:
+            # Contact and notification commit together, before attempting SMTP.
+            connection.execute(
+                "INSERT INTO inquiry_notifications (session_id) VALUES (?)", (request.session_id,),
+            )
 
 
 def list_follow_ups(limit: int = 100, offset: int = 0) -> list[dict]:

@@ -1,7 +1,9 @@
+import asyncio
+from contextlib import asynccontextmanager, suppress
 import logging
 import math
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -39,6 +41,7 @@ from app.schemas import (
 )
 from app.services.rag_service import answer_question, debug_search
 from app.services.follow_up_service import save_follow_up, list_follow_ups
+from app.services.inquiry_email_service import deliver_pending_notifications, notification_worker
 from app.services.rate_limiter import (
     InMemorySlidingWindowRateLimiter,
     RateLimitRule,
@@ -89,12 +92,24 @@ follow_up_rate_limiter = InMemorySlidingWindowRateLimiter(
 )
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    worker = asyncio.create_task(notification_worker())
+    try:
+        yield
+    finally:
+        worker.cancel()
+        with suppress(asyncio.CancelledError):
+            await worker
+
+
 app = FastAPI(
     title="Vancouver Laser RAG Assistant API",
     version="0.1.0",
     docs_url=None if IS_PRODUCTION else "/docs",
     redoc_url=None if IS_PRODUCTION else "/redoc",
     openapi_url=None if IS_PRODUCTION else "/openapi.json",
+    lifespan=lifespan,
 )
 
 app.include_router(knowledge_admin_router)
@@ -219,7 +234,7 @@ def chat(request: ChatRequest, http_request: Request):
 
 
 @app.post("/follow-ups", response_model=FollowUpResponse)
-def submit_follow_up(request: FollowUpRequest, http_request: Request):
+def submit_follow_up(request: FollowUpRequest, http_request: Request, background_tasks: BackgroundTasks):
     client_ip = get_client_ip(http_request)
     result = follow_up_rate_limiter.check(f"{client_ip}:{request.session_id}", client_ip)
     if not result.allowed:
@@ -232,6 +247,7 @@ def submit_follow_up(request: FollowUpRequest, http_request: Request):
     except Exception:
         logger.error("Follow-up storage unavailable")
         raise HTTPException(503, "Your details could not be saved. Please try again.") from None
+    background_tasks.add_task(deliver_pending_notifications, session_id=request.session_id, limit=1)
     return JSONResponse({"saved": True}, headers={"Cache-Control": "no-store"})
 
 

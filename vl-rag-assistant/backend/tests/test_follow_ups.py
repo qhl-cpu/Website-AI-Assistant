@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -19,6 +20,7 @@ class FollowUpTests(unittest.TestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         for replacement in (
+            patch.dict(os.environ, {"INQUIRY_NOTIFICATION_TO": ""}),
             patch.object(follow_ups, "FOLLOW_UP_DB_PATH", Path(directory.name) / "contacts.sqlite3"),
             patch("app.admin.knowledge.KNOWLEDGE_ADMIN_TOKEN", "test-admin"),
             patch("app.main.follow_up_rate_limiter.enabled", False),

@@ -1,3 +1,4 @@
+import os
 import unittest
 from io import BytesIO
 from types import SimpleNamespace
@@ -31,6 +32,7 @@ class KnowledgeAdminTests(unittest.TestCase):
         )
         self.vector = [1.0] + [0.0] * (service.DIMENSIONS - 1)
         patches = [
+            patch.dict(os.environ, {"INQUIRY_NOTIFICATION_TO": ""}),
             patch.object(admin, "KNOWLEDGE_ADMIN_TOKEN", "local-testing-token"),
             patch.object(admin, "get_qdrant_client", return_value=self.store),
             patch.object(vector_store, "get_qdrant_client", return_value=self.store),

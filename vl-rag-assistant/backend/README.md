@@ -155,7 +155,60 @@ Staff can retrieve records with `GET /admin/follow-ups?limit=100&offset=0` using
 `Authorization: Bearer <KNOWLEDGE_ADMIN_TOKEN>`. Access is disabled without that
 token. Responses are marked `Cache-Control: no-store`; contact records are
 never included in public chat or search responses. This feature stores requests
-for staff follow-up; it does not send notifications or book appointments.
+for staff follow-up; it does not book appointments. New inquiries can send the
+email notification described below.
+
+### Website inquiry email notifications
+
+After a successful public contact-form submission, the saved inquiry appears in
+**Website Inquiry To Do**. The backend then emails `info@vancouverlaser.com` and
+copies `marketing@vancouverlaser.com`. Both the plain-text and HTML versions
+include the visitor's name, email, phone, submission time, the saved chat history
+summary, and a clickable **Open Website Inquiries** link. The link opens the
+existing staff-authenticated board; staff sign in if needed. Reply-To uses the
+visitor's email when provided. Phone-only inquiries are also supported.
+
+Use the same SMTP service and sender as the VL-booking repository. Copy these
+settings into this backend's environment (secrets stay out of Git):
+
+```dotenv
+SMTP_HOST=<same as vl-booking>
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=<same as vl-booking>
+SMTP_PASSWORD=<same as vl-booking>
+INQUIRY_NOTIFICATION_FROM=<vl-booking BOOKING_NOTIFICATION_FROM, or blank for SMTP_USER>
+INQUIRY_NOTIFICATION_TO=info@vancouverlaser.com
+INQUIRY_NOTIFICATION_CC=marketing@vancouverlaser.com
+INQUIRY_BOARD_URL=https://vancouver-laser-api.yellowdesert-40ea49d6.westus2.azurecontainerapps.io/admin/inquiries
+```
+
+Match `SMTP_PORT` and `SMTP_SECURE` to VL-booking: `true` uses implicit TLS,
+while `false` requires STARTTLS before authentication. No new mail package is
+needed. The board URL must be HTTPS (HTTP localhost is allowed in development)
+and point to `/admin/inquiries`. It comes from server configuration, never the
+public request's Host header. These settings must also be configured on the
+hosted backend before hosted notifications can send; local configuration does
+not update Azure.
+
+Delivery is disabled when `INQUIRY_NOTIFICATION_TO` is explicitly empty or any
+required SMTP credential is absent. Submissions still save and their emails stay
+queued. The inquiry and its notification are written in one SQLite transaction.
+The first send runs after the form response; an application worker checks the
+durable queue every 30 seconds, including on startup, and retries failures after
+one minute with backoff up to one hour. The same persistent `FOLLOW_UP_DB_PATH`
+stores this queue. SMTP failures never turn a saved inquiry into a failed form
+submission. Retrying the form keeps the original contact/summary and does not
+enqueue another notification or reopen a Done inquiry. Existing contacts are
+not emailed by the database upgrade. Only inquiries submitted after this change
+are queued, including those submitted while email is disabled.
+
+Sending uses an expiring database claim so concurrent submissions and the worker
+do not normally send the same notification twice. SMTP does not guarantee
+exactly-once delivery: a crash after acceptance but before recording success, an
+ambiguous connection failure, or partial recipient acceptance can cause a retry
+to duplicate an email. Retries reuse a stable Message-ID. Notification failures
+are logged without contact details, transcripts, SMTP replies, or credentials.
 
 ### Website inquiry board
 
@@ -179,7 +232,7 @@ larger lists. Contact details stay in page memory and clear when leaving the
 page. The APIs at `/admin/inquiries/items` and `PATCH /admin/inquiries/status`
 accept the shared staff session or the existing administrator bearer token; responses
 are not cached. Status versions reject stale moves from another browser tab.
-The page does not send emails, call visitors, or change Mindbody.
+Moving a card does not send another email, call visitors, or change Mindbody.
 
 Existing databases are upgraded without deleting contacts; existing records
 start in To Do. The upgrade runs against the configured `FOLLOW_UP_DB_PATH`,
