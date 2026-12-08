@@ -58,11 +58,14 @@
     h3 { margin: 0; font-size: .97rem; font-weight: 650; overflow-wrap: anywhere; }
     .date { display: block; margin-top: 4px; color: var(--muted); font-size: .72rem; }
     .grip { margin-left: auto; color: #a2aaa0; font-size: 1.15rem; letter-spacing: -3px; padding-left: 10px; }
-    .contacts { display: grid; gap: 8px; margin: 18px 0; }
+    .disclosure { display: grid; place-items: center; padding: 5px; border: 0; background: transparent; color: var(--muted); }
+    .chevron { display: inline-block; transition: transform .15s; }
+    .disclosure[aria-expanded="true"] .chevron { transform: rotate(180deg); }
+    .contacts { display: grid; gap: 8px; margin: 18px 0 0; }
     .contact { display: flex; gap: 10px; align-items: baseline; font-size: .85rem; min-width: 0; }
     .contact-label { color: var(--muted); font-size: .72rem; min-width: 38px; }
     a { color: #3e6551; text-underline-offset: 3px; overflow-wrap: anywhere; }
-    .summary { border-top: 1px solid #edf0e9; padding-top: 14px; }
+    .summary { border-top: 1px solid #edf0e9; margin-top: 18px; padding-top: 14px; }
     .summary-label { font-size: .67rem; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; font-weight: 650; }
     .summary p { font-size: .85rem; line-height: 1.65; margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
     .card-footer { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-top: 18px; }
@@ -85,7 +88,7 @@
   <main class="wrap">
     <p class="eyebrow">A little follow-up goes a long way</p>
     <h1>Website inquiries</h1>
-    <p class="intro">Your website conversations, ready for a personal follow-up.<br>Drag an inquiry to Done once you’ve contacted the visitor, or use the button on its card.</p>
+    <p class="intro">Click a card to expand or collapse its consultation details.<br>Drag an inquiry to Done once you’ve contacted the visitor, or use the button inside its expanded card.</p>
     <form id="login">
       <label for="token">Administrator access token</label>
       <input id="token" type="password" autocomplete="off" required>
@@ -115,6 +118,8 @@
     const $ = id => document.getElementById(id);
     const statuses = ["todo", "done"];
     const limits = {todo: 50, done: 50};
+    const expandedInquiries = new Set();
+    let cardSequence = 0;
     let token = "", busy = false, generation = 0, draggedId = null;
     let items = new Map();
     const dateFormat = new Intl.DateTimeFormat(undefined, {month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit"});
@@ -130,7 +135,7 @@
       $("board").setAttribute("aria-busy", String(value));
     }
     function signOut() {
-      generation++; token = ""; draggedId = null; items.clear(); setBusy(false);
+      generation++; token = ""; draggedId = null; items.clear(); expandedInquiries.clear(); setBusy(false);
       $("token").value = ""; $("login").hidden = false; $("workspace").hidden = true;
       $("refresh").hidden = true; $("sign-out").hidden = true;
       statuses.forEach(status => { $(status + "-cards").replaceChildren(); $(status + "-count").textContent = "0"; limits[status] = 50; });
@@ -194,7 +199,9 @@
       const identity = node("div", ""); identity.append(node("h3", "", item.name));
       const received = node("time", "date", "Received " + date(item.created_at)); received.dateTime = item.created_at; identity.append(received);
       const grip = node("span", "grip", "⠿"); grip.setAttribute("aria-hidden", "true");
-      person.append(node("div", "avatar", initials), identity, grip); card.append(person);
+      const disclosure = node("button", "disclosure"); disclosure.type = "button";
+      const chevron = node("span", "chevron", "⌄"); chevron.setAttribute("aria-hidden", "true"); disclosure.append(chevron);
+      person.append(node("div", "avatar", initials), identity, grip, disclosure); card.append(person);
       const contacts = node("div", "contacts");
       for (const [label, value, href] of [["Email", item.email, "mailto:" + item.email], ["Phone", item.phone, "tel:" + item.phone.replace(/[^+0-9]/g, "")]]) {
         if (!value) continue;
@@ -203,19 +210,42 @@
         row.append(node("span", "contact-label", label), link); contacts.append(row);
       }
       card.append(contacts);
-      const summary = node("div", "summary"); summary.append(node("span", "summary-label", "Consultation summary"), node("p", "", item.session_summary)); card.append(summary);
+      const details = node("div", "inquiry-details"); details.id = "inquiry-details-" + ++cardSequence;
+      disclosure.setAttribute("aria-controls", details.id);
+      function renderDisclosure() {
+        const expanded = expandedInquiries.has(item.session_id);
+        details.hidden = !expanded;
+        disclosure.setAttribute("aria-expanded", String(expanded));
+        disclosure.setAttribute("aria-label", (expanded ? "Collapse" : "Expand") + " inquiry for " + item.name);
+      }
+      function toggleDetails() {
+        if (expandedInquiries.has(item.session_id)) expandedInquiries.delete(item.session_id);
+        else expandedInquiries.add(item.session_id);
+        renderDisclosure();
+      }
+      renderDisclosure();
+      disclosure.addEventListener("click", toggleDetails);
+      let suppressClickUntil = 0;
+      card.addEventListener("click", event => {
+        if (event.target.closest("a,button") || performance.now() < suppressClickUntil || window.getSelection()?.toString()) return;
+        toggleDetails();
+      });
+      card.addEventListener("keydown", event => {
+        if (event.target === card && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); toggleDetails(); }
+      });
+      const summary = node("div", "summary"); summary.append(node("span", "summary-label", "Consultation summary"), node("p", "", item.session_summary)); details.append(summary);
       const footer = node("div", "card-footer");
       const consent = node("span", "consent", item.completed_at ? "Completed " + date(item.completed_at) : "✓ Follow-up consent received");
       consent.title = "Consent received " + date(item.consent_at);
       const move = node("button", "move", item.status === "todo" ? "Mark as done →" : "← Move to To Do"); move.type = "button"; move.disabled = busy;
       move.setAttribute("aria-label", (item.status === "todo" ? "Mark " : "Move ") + item.name + (item.status === "todo" ? " as done" : " to To Do"));
       move.addEventListener("click", () => moveInquiry(item.session_id, item.status === "todo" ? "done" : "todo"));
-      footer.append(consent, move); card.append(footer);
+      footer.append(consent, move); details.append(footer); card.append(details);
       card.addEventListener("dragstart", event => {
         if (busy || event.target.closest("a,button")) { event.preventDefault(); return; }
         draggedId = item.session_id; event.dataTransfer.setData("text/plain", item.session_id); event.dataTransfer.effectAllowed = "move"; card.classList.add("dragging");
       });
-      card.addEventListener("dragend", () => { draggedId = null; card.classList.remove("dragging"); document.querySelectorAll(".column").forEach(column => column.classList.remove("drop-target")); });
+      card.addEventListener("dragend", () => { suppressClickUntil = performance.now() + 250; draggedId = null; card.classList.remove("dragging"); document.querySelectorAll(".column").forEach(column => column.classList.remove("drop-target")); });
       return card;
     }
     async function moveInquiry(id, destination) {

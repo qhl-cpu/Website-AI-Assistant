@@ -91,6 +91,11 @@ Open `/admin/inquiries` on the backend host and enter the same public
 `KNOWLEDGE_ADMIN_TOKEN` used by the public knowledge library. The standalone
 board has **Website Inquiry To Do** and **Website Inquiry Done** columns, each
 with its total record count (including records beyond the current page).
+Cards begin collapsed, showing only the visitor's name, received date, and
+contact details. Click a card to reveal its consultation summary and actions;
+click again to collapse it. The disclosure button and Enter/Space on a focused
+card support keyboard access. Expanded cards stay open during board refreshes,
+and signing out or reloading the page resets all cards to collapsed.
 New website submissions automatically enter To Do. Drag cards between columns,
 or use their buttons on touch devices and with a keyboard. A successful move is
 saved to SQLite; Done records include their completion time. Reopening an inquiry
