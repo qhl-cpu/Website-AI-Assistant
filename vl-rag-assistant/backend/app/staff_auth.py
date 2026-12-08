@@ -48,8 +48,15 @@ def token_hash(token: str) -> str:
 
 def same_origin(request: Request) -> None:
     origin = request.headers.get("origin")
+    url = urlsplit(str(request.url))
+    # Production ingress terminates HTTPS before forwarding HTTP to Uvicorn.
+    # Use the public HTTPS scheme, matching Secure-cookie policy, while still
+    # requiring the exact request authority. Never trust X-Forwarded-Host or
+    # arbitrary forwarded protocol values to choose an accepted origin.
+    scheme = "https" if config.IS_PRODUCTION else url.scheme
+    expected_origin = f"{scheme}://{url.netloc}"
     if request.headers.get("sec-fetch-site") == "cross-site" or (
-        origin and origin != str(request.base_url).rstrip("/")
+        origin and origin != expected_origin
     ):
         raise HTTPException(403, "Please sign in or make changes from this website.")
 

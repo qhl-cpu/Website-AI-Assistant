@@ -43,6 +43,11 @@ reject cross-origin submissions. Sign-in attempts are rate limited. This session
 grants the app home, inquiry board, and employee chat; public and internal
 knowledge editing still require their separate administrator bearer tokens.
 
+With `APP_ENV=production`, origin checks use HTTPS and the request's exact host
+and port, even when Azure's TLS ingress forwards HTTP to the container. They do
+not use arbitrary forwarded host/protocol headers to allow another origin.
+Local development keeps the actual HTTP origin and port.
+
 The home loads the two numeric badges automatically after login. Website
 Inquiries counts all records currently in To Do. Note Tracker counts records
 whose `follow_up_status` is `pending` and whose follow-up date is nonempty;

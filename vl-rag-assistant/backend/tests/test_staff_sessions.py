@@ -173,6 +173,47 @@ class StaffSessionTests(unittest.TestCase):
         with patch.object(staff_auth.config, "IS_PRODUCTION", True):
             self.assertIn("Secure", self.login().headers["set-cookie"])
 
+    def test_production_tls_ingress_accepts_https_origin_over_internal_http(self):
+        async def tls_ingress(scope, receive, send):
+            # Azure terminates TLS before forwarding HTTP to Uvicorn. Browser
+            # URLs and Origin are HTTPS, while ASGI may still see scheme=http.
+            if scope["type"] == "http":
+                scope = {**scope, "scheme": "http"}
+            await app(scope, receive, send)
+
+        with patch.object(staff_auth.config, "IS_PRODUCTION", True), \
+             TestClient(tls_ingress, base_url="https://clinic.example") as browser:
+            browser.headers["Origin"] = "https://clinic.example"
+            browser.headers["Sec-Fetch-Site"] = "same-origin"
+            response = self.login(client=browser)
+            self.assertEqual(response.status_code, 303)
+            self.assertIn("Secure", response.headers["set-cookie"])
+            self.assertEqual(browser.get("/apps/session").status_code, 200)
+            for rejected_origin in ("http://clinic.example", "https://other.example", "null", "https://clinic.example:444"):
+                with self.subTest(origin=rejected_origin):
+                    blocked = browser.post("/apps/logout", headers={
+                        "Origin": rejected_origin, "X-Forwarded-Host": rejected_origin,
+                        "X-Forwarded-Proto": "http",
+                    }, follow_redirects=False)
+                    self.assertEqual(blocked.status_code, 403)
+            self.assertEqual(browser.get("/apps/session").status_code, 200)
+            change = browser.patch("/admin/inquiries/status", json={
+                "session_id": "missing", "status": "done", "expected_version": 0,
+            }, headers={"X-Staff-Request": "1"})
+            self.assertEqual(change.status_code, 404)  # Authenticated, missing item.
+            self.assertEqual(browser.post("/apps/logout", follow_redirects=False).status_code, 303)
+            self.assertEqual(browser.get("/apps/session").status_code, 401)
+
+    def test_development_keeps_its_exact_http_origin_and_port(self):
+        with patch.object(staff_auth.config, "IS_PRODUCTION", False), \
+             TestClient(app, base_url="http://localhost:8027") as browser:
+            browser.headers["Origin"] = "http://localhost:8027"
+            self.assertEqual(self.login(client=browser).status_code, 303)
+            for origin in ("https://localhost:8027", "http://localhost:8028"):
+                response = browser.post("/apps/logout", headers={"Origin": origin}, follow_redirects=False)
+                self.assertEqual(response.status_code, 403)
+            self.assertEqual(browser.post("/apps/logout", follow_redirects=False).status_code, 303)
+
     def test_login_attempts_are_limited_and_report_retry_after(self):
         for _ in range(10):
             self.assertEqual(self.login(password="wrong").status_code, 401)
