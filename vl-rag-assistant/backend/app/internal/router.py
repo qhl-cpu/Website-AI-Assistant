@@ -55,10 +55,11 @@ def require_internal_admin_enabled():
 
 
 def require_staff(request: Request, authorization: str = Header(default="")):
-    require_staff_enabled()
     if not authorization:
+        require_internal_storage()
         staff_auth.require_session(request)
         return
+    require_staff_enabled()
     if not secrets.compare_digest(authorization.encode(), f"Bearer {INTERNAL_STAFF_TOKEN}".encode()):
         raise HTTPException(401, "Enter the employee access token.")
 
@@ -75,7 +76,7 @@ def current_internal_knowledge_version() -> str:
     return knowledge_version(client, collection_name=INTERNAL_QDRANT_COLLECTION_NAME)
 
 
-@router.get("/internal", dependencies=[Depends(require_staff_enabled)])
+@router.get("/internal", dependencies=[Depends(require_internal_storage)])
 def staff_page(request: Request):
     if not staff_auth.has_staff_session(request):
         return staff_auth.redirect_to_login("/internal")

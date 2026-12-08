@@ -130,7 +130,7 @@ class InquiryBoardTests(unittest.TestCase):
                 "session_id": "inquiry-1", "status": "done", "expected_version": 0,
             }).status_code, 401)
         with patch("app.admin.knowledge.KNOWLEDGE_ADMIN_TOKEN", ""):
-            self.assertEqual(self.http.get("/admin/inquiries").status_code, 404)
+            self.assertEqual(self.http.get("/admin/inquiries", follow_redirects=False).status_code, 303)
             self.assertEqual(self.http.get("/admin/inquiries/items", headers=self.headers).status_code, 404)
 
     def test_unknown_or_invalid_moves_do_not_create_or_corrupt_records(self):

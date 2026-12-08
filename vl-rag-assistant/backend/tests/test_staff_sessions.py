@@ -64,7 +64,8 @@ class StaffSessionTests(unittest.TestCase):
         self.assertEqual(self.http.get("/admin/knowledge/sources").status_code, 401)
         self.assertEqual(self.http.get("/admin/internal/knowledge/sources").status_code, 401)
         with patch("app.admin.knowledge.KNOWLEDGE_ADMIN_TOKEN", ""):
-            self.assertEqual(self.http.get("/admin/inquiries/items").status_code, 404)
+            self.assertEqual(self.http.get("/admin/inquiries/items").status_code, 200)
+            self.assertEqual(self.http.get("/admin/knowledge/sources").status_code, 404)
 
     def test_cookie_is_persistent_http_only_and_lasts_exactly_twenty_hours(self):
         response = self.login()
@@ -81,6 +82,54 @@ class StaffSessionTests(unittest.TestCase):
             record = connection.execute("SELECT * FROM staff_sessions").fetchone()
         self.assertNotEqual(record["token_hash"], self.http.cookies.get(staff_auth.COOKIE_NAME))
         self.assertEqual(len(record["token_hash"]), 64)
+
+    def test_workspace_password_alone_opens_inquiries_and_updates_counts(self):
+        from app.schemas import FollowUpRequest
+        with patch("app.admin.knowledge.KNOWLEDGE_ADMIN_TOKEN", ""), \
+             patch.object(staff_auth.config, "KNOWLEDGE_ADMIN_TOKEN", ""), \
+             patch.object(internal, "KNOWLEDGE_ADMIN_TOKEN", ""):
+            self.assertEqual(self.login().status_code, 303)
+            self.assertEqual(self.http.get("/admin/inquiries").status_code, 200)
+            follow_ups.save_follow_up(FollowUpRequest(
+                session_id="password-only-inquiry", name="Synthetic Visitor", email="test@example.test", consent=True,
+            ))
+            self.assertEqual(self.http.get("/admin/inquiries/items").status_code, 200)
+            self.assertEqual(self.http.get("/apps/summary").json()["website_inquiries"]["count"], 1)
+            moved = self.http.patch("/admin/inquiries/status", json={
+                "session_id": "password-only-inquiry", "status": "done", "expected_version": 0,
+            }, headers={"X-Staff-Request": "1"})
+            self.assertEqual(moved.status_code, 200)
+            self.assertEqual(self.http.get("/apps/summary").json()["website_inquiries"]["count"], 0)
+            self.assertEqual(self.http.get("/internal/knowledge/version").status_code, 200)
+            self.assertEqual(self.http.get("/admin/knowledge/sources").status_code, 404)
+            self.assertEqual(self.http.get("/admin/internal/knowledge/sources").status_code, 401)
+            with TestClient(app) as guest:
+                self.assertEqual(guest.get("/admin/inquiries", follow_redirects=False).status_code, 303)
+                self.assertEqual(guest.get("/admin/inquiries/items").status_code, 401)
+                self.assertEqual(guest.get("/apps/summary").status_code, 401)
+
+    def test_shared_session_opens_internal_chat_without_legacy_staff_token(self):
+        with patch.object(internal, "INTERNAL_STAFF_TOKEN", ""), \
+             patch.object(internal, "KNOWLEDGE_ADMIN_TOKEN", ""), \
+             patch("app.admin.knowledge.KNOWLEDGE_ADMIN_TOKEN", ""), \
+             patch.object(staff_auth.config, "KNOWLEDGE_ADMIN_TOKEN", ""):
+            self.assertEqual(self.http.get("/internal", follow_redirects=False).status_code, 303)
+            self.assertEqual(self.http.get("/internal/knowledge/version").status_code, 401)
+            self.assertEqual(self.login().status_code, 303)
+            self.assertEqual(self.http.get("/internal").status_code, 200)
+            self.assertEqual(self.http.get("/internal/knowledge/version").status_code, 200)
+            with patch("app.main.current_internal_knowledge_version", return_value="test-version"), \
+                 patch("app.main.answer_question", return_value={"answer": "Private test answer", "sources": []}) as answer:
+                response = self.http.post("/internal/chat", json={"message": "Synthetic question"}, headers={"X-Staff-Request": "1"})
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(answer.call_args.kwargs["internal"])
+            self.assertEqual(self.http.get("/internal/knowledge/version", headers={"Authorization": "Bearer old-staff-token"}).status_code, 404)
+            self.assertEqual(self.http.get("/admin/internal/knowledge/sources").status_code, 401)
+            with patch.object(internal, "INTERNAL_QDRANT_COLLECTION_NAME", ""):
+                self.assertEqual(self.http.get("/internal").status_code, 404)
+                self.assertEqual(self.http.get("/internal/knowledge/version").status_code, 404)
+            with patch.object(internal, "INTERNAL_QDRANT_COLLECTION_NAME", internal.QDRANT_COLLECTION_NAME):
+                self.assertEqual(self.http.get("/internal").status_code, 503)
 
     def test_session_survives_a_new_browser_client_without_extending_expiry(self):
         with patch.object(staff_auth.time, "time", return_value=100000):

@@ -10,7 +10,6 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from app import staff_auth
-from app.admin.knowledge import require_enabled
 from app.services import follow_up_service as follow_ups
 
 
@@ -25,7 +24,7 @@ class MoveInquiry(BaseModel):
     expected_version: int = Field(ge=0)
 
 
-@router.get("", dependencies=[Depends(require_enabled)], response_class=HTMLResponse)
+@router.get("", response_class=HTMLResponse)
 def board_page(request: Request):
     if not staff_auth.has_staff_session(request):
         return staff_auth.redirect_to_login("/admin/inquiries")

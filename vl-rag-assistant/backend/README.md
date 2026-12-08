@@ -42,6 +42,12 @@ same-origin requests and a staff request header; native login/logout forms
 reject cross-origin submissions. Sign-in attempts are rate limited. This session
 grants the app home, inquiry board, and employee chat; public and internal
 knowledge editing still require their separate administrator bearer tokens.
+When `STAFF_PORTAL_PASSWORD` is configured, the inquiry board and app-home counts
+work without `KNOWLEDGE_ADMIN_TOKEN`. That token is needed only for public
+knowledge administration and legacy administrator bearer-token API access.
+Internal browser chat likewise does not require `INTERNAL_STAFF_TOKEN`; that
+token is only for legacy employee API clients. Its separate internal knowledge
+collection remains required.
 
 With `APP_ENV=production`, origin checks use HTTPS and the request's exact host
 and port, even when Azure's TLS ingress forwards HTTP to the container. They do
@@ -272,20 +278,25 @@ library has no public fallback. Employee uploads, replacements, removals and
 webpage refreshes never change public points or its knowledge version. Public
 sources cannot be edited or removed through the internal admin.
 
-Add three values to the backend environment (leave the existing public values
-unchanged):
+Configure the internal collection and administrator token in the backend
+environment. The employee bearer token is optional for API clients:
 
 ```dotenv
 INTERNAL_QDRANT_COLLECTION_NAME=vl_employee_knowledge
+# Optional: legacy API access; browser chat uses the /apps session.
 INTERNAL_STAFF_TOKEN=<a new strong employee access token>
 INTERNAL_KNOWLEDGE_ADMIN_TOKEN=<a different strong internal admin token>
 ```
 
 The collection must differ from `QDRANT_COLLECTION_NAME`, and all access tokens
 must differ from each other and `KNOWLEDGE_ADMIN_TOKEN`. Misconfiguration fails
-closed; empty tokens disable the relevant internal entry points. Employee API
-calls accept the shared app-home session or the employee `Authorization: Bearer …`
-header. Internal admin API calls still require their own bearer token. The employee token cannot administer knowledge, and the existing
+closed. An empty `INTERNAL_STAFF_TOKEN` disables only legacy employee bearer
+access; browser chat uses the shared app-home session and still requires a
+configured, separate internal collection. An empty internal admin token disables
+knowledge administration. Employee API calls accept the shared app-home session
+or the employee `Authorization: Bearer …` header. Internal admin API calls still
+require their own bearer token. The employee token cannot administer knowledge,
+and the existing
 public admin bearer token is not accepted directly by internal APIs. Browser
 users sign in with the workspace password described above. These are shared access
 tokens, not individual employee accounts or SSO.

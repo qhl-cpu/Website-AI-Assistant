@@ -90,9 +90,8 @@ def require_session(request: Request) -> None:
 def require_inquiry_access(request: Request, authorization: str = Header(default="")) -> None:
     # Existing API integrations may continue using their admin bearer token.
     # A staff cookie does not grant access to either knowledge administration API.
-    from app.admin.knowledge import require_admin, require_enabled
-    require_enabled()
     if authorization:
+        from app.admin.knowledge import require_admin
         require_admin(authorization)
     else:
         require_session(request)

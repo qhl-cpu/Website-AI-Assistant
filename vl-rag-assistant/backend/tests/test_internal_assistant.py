@@ -169,6 +169,9 @@ class InternalAssistantTests(unittest.TestCase):
 
     def test_internal_disabled_or_misconfigured_fails_closed(self):
         with patch.object(internal, "INTERNAL_STAFF_TOKEN", ""):
+            self.assertEqual(self.http.get("/internal", follow_redirects=False).status_code, 303)
+            self.assertEqual(self.http.get("/internal/knowledge/version", headers=self.staff_headers).status_code, 404)
+        with patch.object(internal, "INTERNAL_QDRANT_COLLECTION_NAME", ""):
             self.assertEqual(self.http.get("/internal").status_code, 404)
         with patch.object(internal, "INTERNAL_KNOWLEDGE_ADMIN_TOKEN", ""):
             self.assertEqual(self.http.get(internal.ADMIN).status_code, 404)
