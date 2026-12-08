@@ -20,7 +20,8 @@
     header { background: #fff; border-bottom: 1px solid var(--line); }
     .wrap { width: min(1280px, calc(100% - 64px)); margin: auto; }
     header .wrap { display: flex; align-items: center; justify-content: space-between; min-height: 76px; gap: 1rem; }
-    .brand { display: flex; align-items: center; gap: .85rem; }
+    .brand { display: flex; align-items: center; gap: .85rem; color: #292d2b; text-decoration: none; }
+    .brand:hover { opacity: .8; }
     .brand-mark { font-family: Georgia, serif; font-size: 1.65rem; color: #a3895c; border-right: 1px solid var(--line); padding-right: .85rem; }
     .brand-name { font-size: .87rem; font-weight: 650; }
     .staff-label { display: block; font-size: .68rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-top: .2rem; }
@@ -80,7 +81,7 @@
 </head>
 <body>
   <header><div class="wrap">
-    <div class="brand"><span class="brand-mark" aria-hidden="true">VL</span><div><span class="brand-name">Vancouver Laser</span><span class="staff-label">Staff workspace</span></div></div>
+    <a class="brand" href="/apps" aria-label="Vancouver Laser · All apps"><span class="brand-mark" aria-hidden="true">VL</span><span><span class="brand-name">Vancouver Laser</span><span class="staff-label">Staff workspace</span></span></a>
     <div class="tools"><a class="home-link" href="/apps">All apps</a><button id="refresh" type="button" hidden>Refresh board</button><form method="post" action="/apps/logout"><button type="submit">Sign out</button></form></div>
   </div></header>
   <main class="wrap">

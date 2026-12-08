@@ -17,6 +17,8 @@ Open `/apps` on the backend host to launch **Note Tracker**, **Website
 Inquiries**, and the **Internal AI Assistant**. The inquiry and assistant pages
 include an **All apps** link back to this home. The API's existing `/` status
 response is unchanged.
+The Vancouver Laser brand in the upper-left corner is also a home link. Staff
+tools use the same gold VL mark, clinic name, and Staff workspace label.
 
 Sign in at `/apps` with the workspace password. Set `STAFF_PORTAL_PASSWORD` in
 this backend's environment to use a dedicated password; when blank, the existing
