@@ -11,6 +11,40 @@ uvicorn app.main:app --reload
 The app is in http://127.0.0.1:8000
 doc: http://127.0.0.1:8000/docs
 
+## Staff application home
+
+Open `/apps` on the backend host to launch **Note Tracker**, **Website
+Inquiries**, and the **Internal AI Assistant**. The inquiry and assistant pages
+include an **All apps** link back to this home. The API's existing `/` status
+response is unchanged.
+
+Enter the public `KNOWLEDGE_ADMIN_TOKEN` to show the two numeric badges. Website
+Inquiries counts all records currently in To Do. Note Tracker counts records
+whose `follow_up_status` is `pending` and whose follow-up date is nonempty;
+completed follow-ups and records without a follow-up are excluded. This is
+independent of whether the note has been reviewed. Counts refresh every 30
+seconds and when returning to the page. Failed or unconfigured counts display
+an unavailable state, never an invented zero. App links remain usable.
+
+Configure Note Tracker access in the backend environment:
+
+```text
+NOTE_TRACKER_URL=https://notes.vancouverlaser.com/
+NOTE_TRACKER_API_USERNAME=<an existing Note Tracker staff username>
+NOTE_TRACKER_API_PASSWORD=<that account's password>
+```
+
+The Note Tracker app must include its count-only endpoint
+`GET /api/notes?summary=followups`, returning `{"pending_count": 3}` behind its
+existing workspace authentication. Its local implementation is in the separate
+VL-AI-Doctor-Note project. Configure `NOTE_TRACKER_COUNTS_URL` only when overriding
+that endpoint on the same app origin. The home backend uses Basic authentication
+server-side, accepts a bounded numeric summary, and does not fetch clinical note
+contents or expose Note Tracker credentials to the browser. Credentials and
+badge values are not stored in browser storage. Each linked app retains its
+existing sign-in flow. Both applications still need their normal deployment
+before hosted counts can use the new endpoint; this feature does not deploy them.
+
 ## Contact follow-up
 
 The public assistant returns `request_contact` alongside its answer. A direct

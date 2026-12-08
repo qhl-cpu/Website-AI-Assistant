@@ -123,6 +123,12 @@ class InquiryConflict(Exception):
     pass
 
 
+def pending_inquiry_count() -> int:
+    """Return only the aggregate needed by the application home badge."""
+    with closing(connect()) as connection:
+        return connection.execute("SELECT COUNT(*) FROM follow_ups WHERE status = 'todo'").fetchone()[0]
+
+
 def inquiry_page(status: str, limit: int = 50, offset: int = 0) -> dict:
     with closing(connect()) as connection, connection:
         connection.execute("BEGIN")

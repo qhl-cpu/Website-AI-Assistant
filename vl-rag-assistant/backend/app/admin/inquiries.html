@@ -25,6 +25,7 @@
     .brand-name { font-size: .87rem; font-weight: 650; }
     .staff-label { display: block; font-size: .68rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-top: .2rem; }
     .tools { display: flex; align-items: center; gap: .65rem; }
+    .home-link { text-decoration: none; font-size: .82rem; font-weight: 600; color: var(--green); padding: .5rem; white-space: nowrap; }
     main { padding: 42px 0 56px; }
     .eyebrow { margin: 0 0 10px; font-size: .72rem; font-weight: 650; letter-spacing: .14em; color: var(--green); text-transform: uppercase; }
     h1 { font-size: clamp(2rem, 4vw, 2.65rem); font-weight: 650; letter-spacing: -.045em; margin: 0; }
@@ -83,7 +84,7 @@
 <body>
   <header><div class="wrap">
     <div class="brand"><span class="brand-mark" aria-hidden="true">VL</span><div><span class="brand-name">Vancouver Laser</span><span class="staff-label">Staff workspace</span></div></div>
-    <div class="tools"><button id="refresh" type="button" hidden>Refresh board</button><button id="sign-out" type="button" hidden>Sign out</button></div>
+    <div class="tools"><a class="home-link" href="/apps">All apps</a><button id="refresh" type="button" hidden>Refresh board</button><button id="sign-out" type="button" hidden>Sign out</button></div>
   </div></header>
   <main class="wrap">
     <p class="eyebrow">A little follow-up goes a long way</p>

@@ -28,6 +28,7 @@ from app.internal.router import (
     router as internal_router, require_staff, current_internal_knowledge_version,
 )
 from app.knowledge.index import knowledge_version, require_knowledge_indexes
+from app.portal import router as portal_router
 from app.schemas import (
     ChatRequest,
     ChatResponse,
@@ -99,6 +100,7 @@ app = FastAPI(
 app.include_router(knowledge_admin_router)
 app.include_router(inquiries_admin_router)
 app.include_router(internal_router)
+app.include_router(portal_router)
 
 app.add_middleware(
     CORSMiddleware,
