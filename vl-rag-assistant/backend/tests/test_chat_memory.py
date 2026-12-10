@@ -187,6 +187,7 @@ class ChatMemoryTests(unittest.TestCase):
                     message=SimpleNamespace(content=json.dumps({
                         "answer": "It depends on the area.",
                         "next_question": None,
+                        "show_booking": False,
                     }))
                 )
             ]
@@ -216,6 +217,7 @@ class ChatMemoryTests(unittest.TestCase):
                         content=json.dumps({
                             "answer": "Sofwave uses ultrasound energy [S1]. Results vary [S2, S3].",
                             "next_question": None,
+                            "show_booking": False,
                         })
                     )
                 )
@@ -249,9 +251,9 @@ class ChatMemoryTests(unittest.TestCase):
         completion.side_effect = [
             SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
             for content in [
-                json.dumps({"answer": first_answer, "next_question": next_question}),
+                json.dumps({"answer": first_answer, "show_booking": False, "next_question": next_question}),
                 "Sofwave recovery",
-                json.dumps({"answer": second_answer, "next_question": next_question}),
+                json.dumps({"answer": second_answer, "show_booking": False, "next_question": next_question}),
             ]
         ]
 
@@ -285,10 +287,31 @@ class ChatMemoryTests(unittest.TestCase):
     def test_does_not_add_a_second_question_to_a_reply_ending_in_a_question(self, completion):
         answer = "¿Quieres saber cómo prepararte para tu cita?"
         completion.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
-            content=json.dumps({"answer": answer, "next_question": "¿Te cuento cómo prepararte?"}),
+            content=json.dumps({"answer": answer, "show_booking": False, "next_question": "¿Te cuento cómo prepararte?"}),
         ))])
         result = generate_answer("¿Cómo funciona la cita?", "Appointment information.")
         self.assertEqual(result["answer"], answer)
+
+    @patch("app.services.rag_service.find_inline_links", return_value=[])
+    @patch("app.services.rag_service.search_chunks", return_value=[])
+    @patch("app.services.rag_service.client.chat.completions.create")
+    def test_booking_action_reaches_public_chat_response(self, completion, _search, _links):
+        completion.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+            content=json.dumps({
+                "answer": "You can book a complimentary consultation.",
+                "next_question": "Would you like to know more?",
+                "show_booking": True,
+            }),
+        ))])
+        with TestClient(app) as http:
+            response = http.post("/chat", json={
+                "message": "How do I book my first consultation?",
+                "session_id": "booking-action", "knowledge_version": "current-version",
+            })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIs(response.json()["show_booking"], True)
+        self.assertEqual(response.json()["answer"], "You can book a complimentary consultation.")
 
     def test_remove_inline_source_labels_preserves_regular_brackets(self):
         answer = remove_inline_source_labels(

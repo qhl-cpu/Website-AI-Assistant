@@ -92,6 +92,17 @@
       </form>
     </div>
   </div>
+
+  <dialog id="vl-ai-booking-dialog" aria-labelledby="vl-ai-booking-title">
+    <header class="vl-ai-booking-header">
+      <h2 id="vl-ai-booking-title">Book a complimentary consultation</h2>
+      <button id="vl-ai-booking-close" type="button" aria-label="Close booking and return to chat" autofocus>×</button>
+      <a href="https://booking.vancouverlaser.com/" target="_blank" rel="noopener noreferrer">Open booking in a new tab</a>
+    </header>
+    <div id="vl-ai-booking-scroll">
+      <iframe id="vl-booking-iframe" title="Book a complimentary consultation" loading="lazy" scrolling="no"></iframe>
+    </div>
+  </dialog>
 </div>
 
 <style>
@@ -343,7 +354,8 @@
     text-decoration: underline;
   }
 
-  #vl-ai-widget .vl-ai-contact-open {
+  #vl-ai-widget .vl-ai-contact-open,
+  #vl-ai-widget .vl-ai-booking-open {
     display: block;
     margin-top: 12px;
     padding: 10px 14px;
@@ -356,13 +368,87 @@
     cursor: pointer;
   }
 
-  #vl-ai-widget .vl-ai-contact-open:hover {
+  #vl-ai-widget .vl-ai-contact-open:hover,
+  #vl-ai-widget .vl-ai-booking-open:hover {
     background: #f7ead8;
   }
 
-  #vl-ai-widget .vl-ai-contact-open:focus-visible {
+  #vl-ai-widget .vl-ai-contact-open:focus-visible,
+  #vl-ai-widget .vl-ai-booking-open:focus-visible,
+  #vl-ai-widget #vl-ai-booking-close:focus-visible {
     outline: 2px solid var(--vl-ai-gold-dark);
     outline-offset: 3px;
+  }
+
+  #vl-ai-widget #vl-ai-booking-dialog {
+    box-sizing: border-box;
+    width: min(900px, calc(100% - 24px));
+    max-width: none;
+    height: min(900px, calc(100% - 24px));
+    max-height: none;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--vl-ai-border);
+    border-radius: 18px;
+    background: #fff;
+    color: var(--vl-ai-black);
+  }
+
+  #vl-ai-widget #vl-ai-booking-dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  #vl-ai-widget #vl-ai-booking-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.55);
+  }
+
+  #vl-ai-widget .vl-ai-booking-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--vl-ai-border);
+  }
+
+  #vl-ai-widget #vl-ai-booking-title {
+    margin: 0;
+    font: 600 18px/1.3 Georgia, "Times New Roman", serif;
+    color: var(--vl-ai-black);
+  }
+
+  #vl-ai-widget .vl-ai-booking-header a {
+    font: 400 13px/1.4 "Inter", "Helvetica Neue", Arial, sans-serif;
+    color: var(--vl-ai-black);
+    text-decoration: underline;
+  }
+
+  #vl-ai-widget #vl-ai-booking-close {
+    grid-row: span 2;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--vl-ai-cream);
+    color: var(--vl-ai-black);
+    font: 400 26px/1 Arial, sans-serif;
+    cursor: pointer;
+  }
+
+  #vl-ai-widget #vl-ai-booking-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  #vl-ai-widget #vl-booking-iframe {
+    display: block;
+    width: 100%;
+    height: 1250px;
+    border: 0;
   }
 
   .vl-ai-typing {
@@ -687,6 +773,10 @@
     const contactConsent = document.getElementById("vl-ai-contact-consent");
     const contactSubmit = document.getElementById("vl-ai-contact-submit");
     const contactStatus = document.getElementById("vl-ai-contact-status");
+    const bookingDialog = document.getElementById("vl-ai-booking-dialog");
+    const bookingFrame = document.getElementById("vl-booking-iframe");
+    const bookingScroll = document.getElementById("vl-ai-booking-scroll");
+    const bookingOrigin = "https://booking.vancouverlaser.com";
     let contactSubmitting = false;
 
     const initialConversation = readConversationState(true);
@@ -741,6 +831,23 @@
       scrollToBottom();
     });
     contactForm.addEventListener("submit", submitContact);
+    document.getElementById("vl-ai-booking-close").addEventListener("click", function () {
+      bookingDialog.close();
+    });
+    window.addEventListener("message", function (event) {
+      if (!bookingDialog.open || event.origin !== bookingOrigin ||
+          event.source !== bookingFrame.contentWindow || event.data?.source !== "vl-booking") return;
+
+      if (event.data.type === "resize") {
+        const value = event.data.height;
+        const height = typeof value === "number" || typeof value === "string" ? Number(value) : NaN;
+        if (Number.isFinite(height) && height > 0 && height < 10000) {
+          bookingFrame.style.height = `${Math.ceil(height)}px`;
+        }
+      } else if (event.data.type === "scroll-to-top") {
+        bookingScroll.scrollTo({top: 0, behavior: "smooth"});
+      }
+    });
 
     saveConversationState();
 
@@ -811,7 +918,7 @@
             session_id: sessionId,
             contact_status: conversationState.contactSubmitted ? "submitted" :
               conversationState.contactDismissed ? "dismissed" : "available",
-            follow_up_offered: conversationState.contactOffered === true,
+            follow_up_offered: conversationState.transcript.at(-1)?.request_contact === true,
             history: conversationHistory,
             knowledge_version: requestKnowledgeVersion
           }),
@@ -860,7 +967,8 @@
           });
         }
         rememberExchange(userMessage, data);
-        conversationState.contactOffered = data.request_contact === true;
+        // Leave the booking action reachable on mobile when both actions are available.
+        conversationState.contactOffered = data.request_contact === true && data.show_booking !== true;
         saveConversationState();
         renderContactSection();
       } catch (error) {
@@ -957,6 +1065,13 @@
       renderContactSection();
       (contactForm.hidden ? document.getElementById("vl-ai-contact-dismiss") : contactName)
         .focus({preventScroll: true});
+    }
+
+    function openBookingWindow() {
+      if (!bookingFrame.hasAttribute("src")) {
+        bookingFrame.src = bookingOrigin + "/";
+      }
+      bookingDialog.showModal();
     }
 
     function renderContactSection() {
@@ -1086,6 +1201,17 @@
         contactButton.setAttribute("aria-haspopup", "dialog");
         contactButton.addEventListener("click", openContactWindow);
         bubble.appendChild(contactButton);
+      }
+
+      if (data.show_booking === true) {
+        const bookingButton = document.createElement("button");
+        bookingButton.type = "button";
+        bookingButton.className = "vl-ai-booking-open";
+        bookingButton.textContent = "Book a complimentary consultation";
+        bookingButton.setAttribute("aria-controls", "vl-ai-booking-dialog");
+        bookingButton.setAttribute("aria-haspopup", "dialog");
+        bookingButton.addEventListener("click", openBookingWindow);
+        bubble.appendChild(bookingButton);
       }
 
       if (Array.isArray(data.sources) && data.sources.length > 0) {
@@ -1380,6 +1506,7 @@
       conversationState.transcript = sanitizeTranscript(conversationState.transcript.concat(
         user, Object.assign({}, assistant, {
           request_contact: response.request_contact === true,
+          show_booking: response.show_booking === true,
           sources: response.sources,
           inline_links: response.inline_links
         })
@@ -1401,6 +1528,7 @@
         const message = {role: entry.role, content: content};
         if (entry.role === "assistant") {
           message.request_contact = entry.request_contact === true;
+          message.show_booking = entry.show_booking === true;
           message.sources = (Array.isArray(entry.sources) ? entry.sources : []).slice(0, 3)
             .filter(function (source) {
               return source && typeof source.title === "string" && typeof source.url === "string";
@@ -1428,7 +1556,7 @@
           addMessage("user", message.content, false);
         } else {
           addBotResponse({answer: message.content, request_contact: message.request_contact,
-            sources: message.sources, inline_links: message.inline_links}, false);
+            show_booking: message.show_booking, sources: message.sources, inline_links: message.inline_links}, false);
         }
       });
       scrollToBottom();

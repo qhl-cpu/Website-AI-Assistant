@@ -58,6 +58,7 @@ class GeneratedAnswer(BaseModel):
 
 class PublicGeneratedAnswer(GeneratedAnswer):
     next_question: str | None = Field(description="One short informational invitation or clarification in the visitor's language, or null.")
+    show_booking: bool = Field(description="True only for a relevant action to book the visitor's complimentary consultation online. False for definitions, general questions about consultation fees or procedure, and all bookings that the visitor cannot arrange using this button.")
 
 
 def should_offer_follow_up(
@@ -449,7 +450,9 @@ Rules:
 - Keep public discounts, member/pass-holder discounts, and daily featured offers separate. Attach each percentage to its stated eligibility and timing; an "up to" headline or Daily Drop discount does not apply to every treatment or customer.
 - Do not include source IDs or inline citation markers such as [S1] or [S2] in the answer. Sources are displayed separately after the answer.
 - Write page, treatment, and concern names as plain text. The widget links recognized names automatically.
-- Return JSON with answer (string) and next_question (string or null). Answer the current question first. If one relevant question would help the visitor take the next step in understanding, put it in next_question only. Otherwise return null.
+- Return JSON with answer (string), next_question (string or null), and show_booking (boolean). Answer the current question first. If one relevant question would help the visitor take the next step in understanding, put it in next_question only. Otherwise return null.
+- Set show_booking true when the current answer presents booking a complimentary consultation as an actionable next step for this visitor. This includes requests to book or asking how to book their first consultation, and replies that specifically recommend booking a new consultation. For example, "You can book a free consultation with our team" or "可以预约免费咨询" qualify. Use this rule in every language. A generic mention of booking, explaining what a consultation is, or describing the process for someone else does not qualify. Set it false when directing a returning customer to call, discussing an existing appointment, when the visitor declines booking, or when they report a complication or urgent health concern. The booking button is only for the complimentary consultation, never a direct doctor or treatment booking. When it is available, use the button instead of writing a booking URL, and do not suggest that the appointment is booked yet.
+- Resolve informational queries before deciding whether to offer booking. If the visitor only asks what a consultation is, what happens in one, or whether it is free, answer that question directly and set show_booking to false. A generic invitation added to such an answer does not change this decision. If they ask how to book their first consultation, explain the next step and set show_booking to true.
 - Use the visitor's current goal, details they volunteered, and topics already covered to choose one specific next question. Give the visitor's most relevant unresolved concern priority over a standard topic like consultations. If a needed clarification is already in the answer, leave next_question null. Otherwise clarify an unresolved goal when that would change the answer, or offer to explain one related topic supported by the clinic information.
 - Phrase next_question as the assistant speaking directly to the visitor. For example, if the visitor asks how a laser hair removal appointment works and mentions an upcoming trip, answer the appointment question, then ask "Would you like me to explain what to consider when timing laser hair removal around your trip?" if the sources support the topic. If they already learned about timing, choose another relevant topic or return null. A visitor who gives no preference and receives a complete answer need not get a question.
 - Write at most one short question in the visitor's language. Skip generic closing questions, repeated or ignored offers, resolved topics, greetings, thanks, and conversation endings. Use null when the visitor reports a medical complication or urgent health concern. Do not collect contact details or sensitive health information, invite human contact, or suggest a treatment is suitable in next_question.
@@ -529,6 +532,17 @@ When the visitor asks about timing or recovery and the sources do not give an in
     allow_next_question = not internal and not request_contact and not health_concern
     if not internal and not allow_next_question:
         messages.append({"role": "system", "content": "Set next_question to null for this reply."})
+    if not internal:
+        messages.append({"role": "system", "content": (
+            "Before returning the JSON, decide whether the current answer offers an actionable booking "
+            "for this visitor's complimentary consultation. Apply these examples in any language:\n"
+            'Current user: "What is a consultation?" => {"answer":"It is an appointment to discuss your goals and options.","next_question":null,"show_booking":false}\n'
+            'Current user: "Do you charge for the consultation?" => {"answer":"The consultation is complimentary for new customers.","next_question":null,"show_booking":false}\n'
+            'Current user: "How can I book my first consultation?" => {"answer":"Use the booking button to choose a time for your complimentary consultation.","next_question":null,"show_booking":true}\n'
+            "In describing what happens after a consultation, mentioning that a consultant books "
+            "the treatment appointment is not an invitation to book the consultation online. "
+            "Set show_booking to false in that case."
+        )})
     messages.append(
         {
             "role": "user",
@@ -552,7 +566,8 @@ When the visitor asks about timing or recovery and the sources do not give an in
 
     reply = response_model.model_validate_json(response.choices[0].message.content)
     answer = remove_inline_source_labels(reply.answer)
-    if allow_next_question and isinstance(reply, PublicGeneratedAnswer) and reply.next_question:
+    show_booking = isinstance(reply, PublicGeneratedAnswer) and reply.show_booking and not health_concern and bool(answer)
+    if allow_next_question and not show_booking and isinstance(reply, PublicGeneratedAnswer) and reply.next_question:
         next_question = remove_inline_source_labels(reply.next_question)
         normalized = " ".join(next_question.casefold().split())
         previous_replies = [
@@ -574,6 +589,7 @@ When the visitor asks about timing or recovery and the sources do not give an in
     return {
         "answer": answer,
         "request_contact": request_contact,
+        "show_booking": show_booking,
     }
 
 
@@ -635,6 +651,7 @@ def answer_question(
     return {
         "answer": answer,
         "request_contact": reply["request_contact"],
+        "show_booking": reply.get("show_booking", False),
         "sources": sources,
         "inline_links": find_inline_links(
             answer, (result["chunk"] for result in results),

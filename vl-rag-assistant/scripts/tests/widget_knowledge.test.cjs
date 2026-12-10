@@ -245,6 +245,67 @@ test('the contact section appears only when the backend detects interest', async
   assert.equal(interested.contactButtons().length, 1);
 });
 
+test('booking appears before sources and leaves the contact action available without opening it', async () => {
+  const env = await widget();
+  env.reply = async () => ({
+    answer: 'Book a complimentary consultation to get started.',
+    show_booking: true, request_contact: true, knowledge_version: env.version,
+    sources: [{title: 'Consultation guide', url: 'https://www.vancouverlaser.com/'}],
+  });
+  await env.submit();
+  const log = env.get('vl-ai-messages');
+  const booking = log.findByClass('vl-ai-booking-open')[0];
+  const sources = log.findByClass('vl-ai-sources')[0];
+  assert.ok(booking && sources);
+  assert.equal(booking.parent.children.indexOf(booking) + 1, booking.parent.children.indexOf(sources));
+  assert.equal(env.get('vl-ai-contact').hidden, true);
+  assert.equal(env.contactButtons().length, 1);
+
+  const restored = await env.reload();
+  assert.equal(restored.get('vl-ai-messages').findByClass('vl-ai-booking-open').length, 1);
+  await restored.submit();
+  assert.equal(restored.requests.at(-1).follow_up_offered, true);
+  assert.equal(restored.get('vl-ai-messages').findByClass('vl-ai-booking-open').length, 1);
+});
+
+test('the booking iframe loads on click and accepts messages only from the active booking frame', async () => {
+  const env = await widget();
+  env.reply = async () => ({answer: 'You can book a consultation.', show_booking: true, knowledge_version: env.version});
+  await env.submit();
+  const booking = env.get('vl-ai-messages').findByClass('vl-ai-booking-open')[0];
+  const frame = env.get('vl-booking-iframe');
+  const dialog = env.get('vl-ai-booking-dialog');
+  const scroll = env.get('vl-ai-booking-scroll');
+  const origin = 'https://booking.vancouverlaser.com';
+  frame.hasAttribute = name => name === 'src' && Boolean(frame.src);
+  frame.style = {};
+  frame.contentWindow = {};
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  scroll.scrollTo = options => { scroll.lastTop = options.top; };
+  const message = (data, override = {}) => env.windowHandlers.message({
+    origin, source: frame.contentWindow, data: {source: 'vl-booking', ...data}, ...override,
+  });
+
+  assert.equal(frame.src, undefined);
+  booking.handlers.click();
+  assert.equal(dialog.open, true);
+  assert.equal(frame.src, origin + '/');
+  message({type: 'resize', height: 1400}, {origin: 'https://other.example'});
+  message({type: 'resize', height: 1400}, {source: {}});
+  message({type: 'resize', height: 1400, source: 'other'});
+  message({type: 'resize', height: 10000});
+  assert.equal(frame.style.height, undefined);
+  message({type: 'resize', height: 1400.2});
+  assert.equal(frame.style.height, '1401px');
+  message({type: 'scroll-to-top'});
+  assert.equal(scroll.lastTop, 0);
+  env.get('vl-ai-booking-close').handlers.click();
+  assert.equal(dialog.open, false);
+  message({type: 'resize', height: 1700});
+  assert.equal(frame.style.height, '1401px');
+});
+
 test('contact submission sends consent and current conversation, without storing contact fields in browser storage', async () => {
   const env = await interestedWidget();
   fillContact(env);

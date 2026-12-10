@@ -110,6 +110,7 @@ class ChatResponse(BaseModel):
     knowledge_version: Optional[str] = None
     history_reset: bool = False
     request_contact: bool = False
+    show_booking: bool = False
 
 
 class FollowUpRequest(BaseModel):
