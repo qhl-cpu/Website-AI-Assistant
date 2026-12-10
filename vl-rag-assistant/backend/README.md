@@ -86,8 +86,18 @@ before hosted counts can use the new endpoint; this feature does not deploy them
 ## Contact follow-up
 
 The public assistant returns `request_contact` alongside its answer. A direct
-price question, a request to arrange a consultation/booking, a callback request,
-or clear acceptance of a previous follow-up offer can trigger the form immediately.
+price or detailed-quote request, a request to arrange a consultation/booking, a
+callback request (such as "让顾问联系我"), or clear acceptance of a previous human
+follow-up offer ("需要顾问联系你吗？" / "好的") can trigger the form immediately.
+A concrete personal treatment plan with practical detail also triggers immediately,
+such as "我想下个月做，通常需要几次？" after discussing BBL. This is a separate
+`treatment_plan` reason; it does not require three questions or an explicit booking
+request. General interest, hypothetical plans, and a sessions question alone do
+not qualify. A plan is an interest signal, not consent to contact or a booked appointment.
+These intent rules apply to any treatment and any user language, including mixed
+languages. Treatment names and phrases in the policy are examples, not a whitelist
+or exact-text matching rules. `scripts/evaluate_follow_up_policy.py` only supplies
+synthetic test conversations; the production assistant does not load its case list.
 Otherwise, treatment interest requires **three consecutive user questions about
 the same single treatment**, including the current question. Assistant messages
 do not count. Pronouns and treatment aliases are resolved using context; a topic
@@ -105,8 +115,9 @@ always suppressed. For an available public form, a separate intent-classificatio
 call reads only user messages and the last assistant reply; it receives no clinic
 knowledge, retrieved webpages, or answer-generation instructions. It returns a
 structured assessment with contact preference, quoted evidence, and numbered
-treatment questions. The backend validates the evidence and enforces three
-consecutive treatment questions before passing the decision to answer generation.
+treatment questions. The backend validates current-message evidence for direct
+triggers and requires exactly three consecutive treatment questions for the
+question-count trigger before passing the decision to answer generation.
 The answer model cannot change the public `request_contact` boolean. This adds one
 classification model call for eligible public sessions, with a 10-second timeout
 and no automatic retries. Classification failure suppresses the form while normal

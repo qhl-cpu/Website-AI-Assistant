@@ -302,28 +302,38 @@
     border-bottom-left-radius: 6px;
   }
 
-  .vl-ai-sources {
+  #vl-ai-widget #vl-ai-messages .vl-ai-sources {
     margin-top: 10px;
     padding-top: 10px;
     border-top: 1px solid rgba(212, 168, 79, 0.25);
-    font-size: 12px;
+    font: 400 12px/1.45 "Inter", "Helvetica Neue", Arial, sans-serif;
     color: var(--vl-ai-gray);
   }
 
-  .vl-ai-sources-title {
+  /* Explicit child typography prevents host theme rules from enlarging sources. */
+  #vl-ai-widget #vl-ai-messages .vl-ai-sources,
+  #vl-ai-widget #vl-ai-messages .vl-ai-sources-title,
+  #vl-ai-widget #vl-ai-messages .vl-ai-source-link {
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  #vl-ai-widget #vl-ai-messages .vl-ai-sources-title {
     margin-bottom: 5px;
+    font: inherit;
     font-weight: 600;
     color: var(--vl-ai-black);
   }
 
-  .vl-ai-source-link {
+  #vl-ai-widget #vl-ai-messages .vl-ai-source-link {
     display: block;
     color: var(--vl-ai-gold-dark);
     text-decoration: none;
     margin-top: 4px;
+    font: inherit;
   }
 
-  .vl-ai-source-link:hover {
+  #vl-ai-widget #vl-ai-messages .vl-ai-source-link:hover {
     text-decoration: underline;
   }
 

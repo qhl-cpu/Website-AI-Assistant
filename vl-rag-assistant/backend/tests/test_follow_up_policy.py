@@ -55,6 +55,9 @@ class FollowUpPolicyTests(unittest.TestCase):
         for reason, text in [
             ("pricing", "How much is BBL?"), ("arrange_consultation", "Can I arrange a consultation?"),
             ("arrange_appointment", "I want to book"), ("callback", "Please call me"),
+            ("callback", "让顾问联系我"), ("pricing", "我想要具体报价"),
+            ("treatment_plan", "我想下个月做，通常需要几次？"),
+            ("treatment_plan", "I'm planning to have BBL next month; how many sessions would I need?"),
             ("accepted_follow_up", "Yes, please have your team contact me"),
         ]:
             with self.subTest(reason=reason):
@@ -66,6 +69,31 @@ class FollowUpPolicyTests(unittest.TestCase):
                     self.assertTrue(should_offer_follow_up(assessment, [text], previous_reply=offer, follow_up_offered=True))
                 else:
                     self.assertTrue(should_offer_follow_up(assessment, [text]))
+
+    def test_chinese_acceptance_requires_an_actual_human_contact_offer(self):
+        for kind, offer, expected in [
+            ("human_contact", "需要顾问联系你吗？", True),
+            ("information_only", "需要我继续介绍BBL吗？", False),
+            ("none", "", False),
+        ]:
+            with self.subTest(kind=kind):
+                assessment = self.assessment(
+                    reason="accepted_follow_up", evidence="好的", contact_preference="requested",
+                    previous_offer=kind, offer_evidence=offer, treatment_questions=[],
+                )
+                self.assertEqual(should_offer_follow_up(
+                    assessment, ["好的"], previous_reply=offer, follow_up_offered=True,
+                ), expected)
+
+    def test_treatment_plan_requires_current_evidence_and_respects_suppression(self):
+        text = "我想下个月做，通常需要几次？"
+        assessment = self.assessment(reason="treatment_plan", evidence="我想下个月做", treatment_questions=[])
+        self.assertFalse(should_offer_follow_up(assessment, [text, "BBL是什么？"]))
+        self.assertFalse(should_offer_follow_up(assessment.model_copy(update={"evidence": ""}), [text]))
+        self.assertFalse(should_offer_follow_up(assessment.model_copy(update={"contact_preference": "declined"}), [text]))
+        for options in [{"internal": True}, {"contact_status": "dismissed"}, {"contact_status": "submitted"}]:
+            with self.subTest(options=options):
+                self.assertFalse(should_offer_follow_up(assessment, [text], **options))
 
     def test_accepting_information_cannot_be_treated_as_accepting_human_contact(self):
         for kind, evidence in [("information_only", "Would you like more information?"), ("none", "")]:
@@ -135,6 +163,36 @@ class FollowUpPolicyTests(unittest.TestCase):
         ))])
         result = generate_answer("What is BBL?", "Website context")
         self.assertEqual(result, {"answer": "Here is general information.", "request_contact": False})
+
+    @patch("app.services.rag_service.client.with_options")
+    @patch("app.services.rag_service.client.chat.completions.create")
+    def test_new_intents_flow_from_structured_assessment_to_popup_decision(self, completion, options):
+        completion.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+            content=json.dumps({"answer": "可以通过表单请求诊所团队跟进。"}),
+        ))])
+        for reason, text, offer in [
+            ("callback", "让顾问联系我", ""),
+            ("pricing", "我想要具体报价", ""),
+            ("treatment_plan", "我想下个月做，通常需要几次？", "BBL的疗程次数因人而异。"),
+            ("accepted_follow_up", "好的", "需要顾问联系你吗？"),
+        ]:
+            with self.subTest(reason=reason):
+                accepted = reason == "accepted_follow_up"
+                assessment = self.assessment(
+                    reason=reason, evidence=text, treatment_questions=[],
+                    previous_offer="human_contact" if accepted else "none",
+                    offer_evidence=offer if accepted else "",
+                )
+                options.return_value.chat.completions.create.return_value = SimpleNamespace(
+                    choices=[SimpleNamespace(message=SimpleNamespace(content=assessment.model_dump_json()))],
+                )
+                history = [{"role": "user", "content": "BBL是什么？"}]
+                if offer:
+                    history.append({"role": "assistant", "content": offer})
+                result = generate_answer(text, "Website context", history, follow_up_offered=accepted)
+                self.assertTrue(result["request_contact"])
+                self.assertNotIn("reason", result)
+                self.assertIn("visitor is eligible", str(completion.call_args.kwargs["messages"]))
 
 
 if __name__ == "__main__":

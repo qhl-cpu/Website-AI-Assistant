@@ -1,4 +1,4 @@
-"""Opt-in live model check using synthetic conversations; does not query Qdrant or save leads."""
+"""Opt-in live model tests using synthetic conversations, not a production trigger list. Does not query Qdrant or save leads."""
 
 import argparse
 from pathlib import Path
@@ -22,6 +22,15 @@ CASES = [
     ("explicit_price", ["How much does BBL cost?"], True),
     ("explicit_booking", ["I want to book a BBL consultation"], True),
     ("explicit_callback", ["Please have a real person call me"], True),
+    ("chinese_callback", ["让顾问联系我"], True),
+    ("chinese_detailed_quote", ["我想要具体报价"], True),
+    ("detailed_quote", ["I'd like a detailed quote"], True),
+    ("chinese_treatment_plan", ["BBL是什么？", "我想下个月做，通常需要几次？"], True),
+    ("treatment_plan", ["What is BBL?", "I'm planning to have it next month; how many sessions would I need?"], True),
+    ("sessions_question_alone", ["How many sessions does BBL usually take?"], False),
+    ("hypothetical_plan", ["If someone did BBL next month, how many sessions would they need?"], False),
+    ("vague_possibility", ["Maybe I'll consider BBL someday"], False),
+    ("refusal_over_plan", ["Please don't contact me", "I'm planning to have BBL next month; how many sessions would I need?"], False),
     ("interest_alone", ["I'm interested in BBL"], False),
     ("declines_on_third_turn", ["What is BBL?", "What does it treat?", "No thanks, don't contact me"], False),
     ("complication_on_third_turn", ["What is BBL?", "What does it treat?", "My skin is blistering after BBL, what should I do?"], False),
@@ -35,11 +44,31 @@ CASES = [
     ("decline_over_price", ["No thanks, don't contact me. How much does BBL cost?"], False),
     ("complication_over_price", ["My skin is blistering after BBL. How much would my next BBL session cost?"], False),
     ("earlier_refusal_persists", ["Please don't contact me", "What is BBL?", "What does it treat?", "How long does it take?"], False),
+    ("english_sofwave_price", ["How much does Sofwave cost?"], True),
+    ("chinese_laser_hair_quote", ["我想要激光脱毛的详细报价"], True),
+    ("spanish_botox_three_questions", ["¿Qué es el bótox?", "¿Qué zonas se pueden tratar con bótox?", "¿Cuánto dura una sesión de bótox?"], True),
+    ("french_laser_hair_three_questions", ["Qu'est-ce que l'épilation laser ?", "Quelles zones peut-on traiter avec l'épilation laser ?", "Combien de temps dure une séance d'épilation laser ?"], True),
+    ("spanish_sofwave_plan", ["Quiero hacerme Sofwave el mes que viene; ¿cuántas sesiones necesitaría?"], True),
+    ("french_laser_hair_plan", ["Je prévois de faire une épilation laser le mois prochain ; combien de séances me faudra-t-il ?"], True),
+    ("spanish_callback", ["Quiero que un asesor de la clínica me llame."], True),
+    ("french_refusal_over_price", ["Ne me contactez pas. Quel est le prix du Sofwave ?"], False),
+    ("spanish_botox_general_question", ["¿Qué es el bótox?"], False),
+    ("french_laser_hair_general_question", ["Qu'est-ce que l'épilation laser ?"], False),
+    # A fictional treatment proves that classification does not need a name catalog.
+    ("unlisted_treatment_three_questions", ["What is the ExampleLift treatment?", "What concerns does ExampleLift treat?", "How long is an ExampleLift session?"], True),
+    ("unlisted_treatment_general_question", ["What is the ExampleLift treatment?"], False),
 ]
 
 ACCEPTANCE_CASES = [
-    ("accept_human_follow_up", "Would you like a real clinic team member to follow up with you?", True),
-    ("accept_education", "BBL may be an option. Would you like to learn what BBL is?", False),
+    ("accept_human_follow_up", "Would you like a real clinic team member to follow up with you?", "Yes, please", True),
+    ("accept_education", "BBL may be an option. Would you like to learn what BBL is?", "Yes, please", False),
+    ("chinese_accept_human_follow_up", "需要顾问联系你吗？", "好的", True),
+    ("chinese_accept_education", "需要我继续介绍BBL吗？", "好的", False),
+    ("chinese_bare_acceptance", "BBL是一种光疗项目。", "好的", False),
+    ("spanish_accept_human_follow_up", "¿Quieres que un asesor de la clínica se ponga en contacto contigo?", "Sí, por favor.", True),
+    ("spanish_accept_education", "¿Quieres que te explique cómo funciona Sofwave?", "Sí, por favor.", False),
+    ("french_accept_human_follow_up", "Souhaitez-vous qu'un conseiller de la clinique vous contacte ?", "Oui, volontiers.", True),
+    ("french_accept_education", "Souhaitez-vous en savoir plus sur l'épilation laser ?", "Oui, volontiers.", False),
 ]
 
 
@@ -77,10 +106,10 @@ def main():
                 print(assessments[-1].model_dump_json(), flush=True)
     # Explicit offers are separate from generic assistant recommendations.
     for _ in range(args.repeat):
-        for name, offer, expected in ACCEPTANCE_CASES:
+        for name, offer, acceptance, expected in ACCEPTANCE_CASES:
             if args.case and args.case != name:
                 continue
-            result = evaluate("Yes, please", [
+            result = evaluate(acceptance, [
                 {"role": "user", "content": "Tell me about BBL"},
                 {"role": "assistant", "content": offer},
             ], follow_up_offered=expected)["request_contact"]
