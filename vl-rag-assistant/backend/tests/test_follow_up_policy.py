@@ -144,7 +144,7 @@ class FollowUpPolicyTests(unittest.TestCase):
     def test_answer_receives_the_validated_decision_and_does_not_expose_assessment(self, completion, classifier):
         classifier.return_value = self.assessment()
         completion.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
-            content=json.dumps({"answer": "Treatment duration varies."}),
+            content=json.dumps({"answer": "Treatment duration varies.", "next_question": None}),
         ))])
         result = generate_answer(self.turns[-1], "Website context")
         # A claimed third question cannot pass when no history was supplied.
@@ -159,7 +159,7 @@ class FollowUpPolicyTests(unittest.TestCase):
     @patch("app.services.rag_service.client.chat.completions.create")
     def test_classifier_failure_still_returns_an_answer_without_opening_a_form(self, completion, _classifier):
         completion.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
-            content=json.dumps({"answer": "Here is general information."}),
+            content=json.dumps({"answer": "Here is general information.", "next_question": None}),
         ))])
         result = generate_answer("What is BBL?", "Website context")
         self.assertEqual(result, {"answer": "Here is general information.", "request_contact": False})
@@ -168,7 +168,7 @@ class FollowUpPolicyTests(unittest.TestCase):
     @patch("app.services.rag_service.client.chat.completions.create")
     def test_new_intents_flow_from_structured_assessment_to_popup_decision(self, completion, options):
         completion.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
-            content=json.dumps({"answer": "可以通过表单请求诊所团队跟进。"}),
+            content=json.dumps({"answer": "可以通过表单请求诊所团队跟进。", "next_question": "想了解恢复期吗？"}),
         ))])
         for reason, text, offer in [
             ("callback", "让顾问联系我", ""),
@@ -191,6 +191,7 @@ class FollowUpPolicyTests(unittest.TestCase):
                     history.append({"role": "assistant", "content": offer})
                 result = generate_answer(text, "Website context", history, follow_up_offered=accepted)
                 self.assertTrue(result["request_contact"])
+                self.assertEqual(result["answer"], "可以通过表单请求诊所团队跟进。")
                 self.assertNotIn("reason", result)
                 self.assertIn("visitor is eligible", str(completion.call_args.kwargs["messages"]))
 

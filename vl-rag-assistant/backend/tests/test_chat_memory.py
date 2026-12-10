@@ -186,6 +186,7 @@ class ChatMemoryTests(unittest.TestCase):
                 SimpleNamespace(
                     message=SimpleNamespace(content=json.dumps({
                         "answer": "It depends on the area.",
+                        "next_question": None,
                     }))
                 )
             ]
@@ -214,6 +215,7 @@ class ChatMemoryTests(unittest.TestCase):
                     message=SimpleNamespace(
                         content=json.dumps({
                             "answer": "Sofwave uses ultrasound energy [S1]. Results vary [S2, S3].",
+                            "next_question": None,
                         })
                     )
                 )
@@ -234,6 +236,59 @@ class ChatMemoryTests(unittest.TestCase):
             "content"
         ]
         self.assertIn("Sources are displayed separately", system_prompt)
+
+    @patch("app.services.rag_service.find_inline_links", return_value=[])
+    @patch("app.services.rag_service.search_chunks", return_value=[])
+    @patch("app.services.rag_service.client.chat.completions.create")
+    def test_educational_question_survives_chat_response_and_guides_accepted_topic(
+        self, completion, search, _links,
+    ):
+        first_answer = "Sofwave uses ultrasound."
+        next_question = "Would you like to learn about Sofwave recovery?"
+        second_answer = "Here is what to expect during recovery."
+        completion.side_effect = [
+            SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+            for content in [
+                json.dumps({"answer": first_answer, "next_question": next_question}),
+                "Sofwave recovery",
+                json.dumps({"answer": second_answer, "next_question": next_question}),
+            ]
+        ]
+
+        with TestClient(app) as http:
+            version = {"knowledge_version": "current-version", "session_id": "educational-invitation"}
+            first = http.post("/chat", json={**version, "message": "What is Sofwave?"})
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(first.json()["answer"], f"{first_answer}\n\n{next_question}")
+            self.assertFalse(first.json()["request_contact"])
+            second = http.post("/chat", json={**version, "message": "Yes, please", "history": [
+                {"role": "user", "content": "What is Sofwave?"},
+                {"role": "assistant", "content": first.json()["answer"]},
+            ]})
+
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(second.json()["answer"], second_answer)
+        self.assertFalse(second.json()["request_contact"])
+        rewrite = completion.call_args_list[1].kwargs["messages"]
+        self.assertIn(next_question, rewrite[1]["content"])
+        self.assertIn("Yes, please", rewrite[1]["content"])
+        self.assertEqual(search.call_args.args[0], "Sofwave recovery")
+
+    def test_retrieval_preserves_the_question_at_end_of_a_long_reply(self):
+        next_question = "Would you like to learn about Sofwave recovery?"
+        history = [{"role": "assistant", "content": "Long answer. " * 100 + "\n\n" + next_question}]
+        query = build_retrieval_query("Yes, please", history)
+        self.assertIn(next_question, query)
+        self.assertLessEqual(len(query.splitlines()[1]), 811)
+
+    @patch("app.services.rag_service.client.chat.completions.create")
+    def test_does_not_add_a_second_question_to_a_reply_ending_in_a_question(self, completion):
+        answer = "¿Quieres saber cómo prepararte para tu cita?"
+        completion.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+            content=json.dumps({"answer": answer, "next_question": "¿Te cuento cómo prepararte?"}),
+        ))])
+        result = generate_answer("¿Cómo funciona la cita?", "Appointment information.")
+        self.assertEqual(result["answer"], answer)
 
     def test_remove_inline_source_labels_preserves_regular_brackets(self):
         answer = remove_inline_source_labels(
