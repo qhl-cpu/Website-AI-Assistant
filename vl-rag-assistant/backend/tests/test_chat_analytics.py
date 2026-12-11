@@ -104,7 +104,7 @@ class ChatAnalyticsTests(unittest.TestCase):
         )
         completion.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
             content=json.dumps({
-                "answer": "Here is pricing information.", "next_question": None, "show_booking": False,
+                "answer": "Here is pricing information.", "next_question": None, "booking_invitation": None,
                 "treatment_topics": [
                     {"treatment_number": 1, "topic": "pricing"},
                     {"treatment_number": 1, "topic": "overview"},
