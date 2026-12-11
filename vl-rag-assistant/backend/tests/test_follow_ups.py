@@ -137,7 +137,7 @@ class FollowUpTests(unittest.TestCase):
     @patch("app.services.rag_service.client.chat.completions.create")
     def test_structured_interest_and_suppression_after_dismissal_or_submission(self, completion, classifier):
         completion.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
-            content=json.dumps({"answer": "Our team can help.", "booking_invitation": None, "next_question": None}),
+            content=json.dumps({"answer": "Our team can help.", "booking_route": "none", "booking_invitation": None, "next_question": None}),
         ))])
         classifier.return_value = FollowUpAssessment(
             contact_preference="unspecified", previous_offer="none", offer_evidence="", reason="pricing", evidence="价格", treatment_questions=[],

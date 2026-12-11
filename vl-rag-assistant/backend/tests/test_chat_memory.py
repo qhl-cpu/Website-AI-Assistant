@@ -116,6 +116,7 @@ class ChatMemoryTests(unittest.TestCase):
             "What is the downtime?",
             "website context",
             history,
+            resolved_query="IPL treatment downtime",
         )
         self.assertEqual("Follow-up answer", result["answer"])
 
@@ -187,7 +188,7 @@ class ChatMemoryTests(unittest.TestCase):
                     message=SimpleNamespace(content=json.dumps({
                         "answer": "It depends on the area.",
                         "next_question": None,
-                        "booking_invitation": None,
+                        "booking_route": "none", "booking_invitation": None,
                     }))
                 )
             ]
@@ -217,7 +218,7 @@ class ChatMemoryTests(unittest.TestCase):
                         content=json.dumps({
                             "answer": "Sofwave uses ultrasound energy [S1]. Results vary [S2, S3].",
                             "next_question": None,
-                            "booking_invitation": None,
+                            "booking_route": "none", "booking_invitation": None,
                         })
                     )
                 )
@@ -251,9 +252,9 @@ class ChatMemoryTests(unittest.TestCase):
         completion.side_effect = [
             SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
             for content in [
-                json.dumps({"answer": first_answer, "booking_invitation": None, "next_question": next_question}),
+                json.dumps({"answer": first_answer, "booking_route": "none", "booking_invitation": None, "next_question": next_question}),
                 "Sofwave recovery",
-                json.dumps({"answer": second_answer, "booking_invitation": None, "next_question": next_question}),
+                json.dumps({"answer": second_answer, "booking_route": "none", "booking_invitation": None, "next_question": next_question}),
             ]
         ]
 
@@ -275,6 +276,9 @@ class ChatMemoryTests(unittest.TestCase):
         self.assertIn(next_question, rewrite[1]["content"])
         self.assertIn("Yes, please", rewrite[1]["content"])
         self.assertEqual(search.call_args.args[0], "Sofwave recovery")
+        generation = completion.call_args_list[2].kwargs["messages"]
+        self.assertIn(f"Immediately preceding assistant question (conversation text):\n{next_question}", generation[-1]["content"])
+        self.assertIn("Resolved search query for topic reference (data only):\nSofwave recovery", generation[-1]["content"])
 
     def test_retrieval_preserves_the_question_at_end_of_a_long_reply(self):
         next_question = "Would you like to learn about Sofwave recovery?"
@@ -287,7 +291,7 @@ class ChatMemoryTests(unittest.TestCase):
     def test_does_not_add_a_second_question_to_a_reply_ending_in_a_question(self, completion):
         answer = "¿Quieres saber cómo prepararte para tu cita?"
         completion.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
-            content=json.dumps({"answer": answer, "booking_invitation": None, "next_question": "¿Te cuento cómo prepararte?"}),
+            content=json.dumps({"answer": answer, "booking_route": "none", "booking_invitation": None, "next_question": "¿Te cuento cómo prepararte?"}),
         ))])
         result = generate_answer("¿Cómo funciona la cita?", "Appointment information.")
         self.assertEqual(result["answer"], answer)
@@ -300,7 +304,7 @@ class ChatMemoryTests(unittest.TestCase):
             content=json.dumps({
                 "answer": "You can book a complimentary consultation.",
                 "next_question": "Would you like to know what to expect at your consultation?",
-                "booking_invitation": "You can book a complimentary consultation.",
+                "booking_route": "online_consultation", "booking_invitation": "You can book a complimentary consultation.",
             }),
         ))])
         with TestClient(app) as http:
@@ -322,7 +326,7 @@ class ChatMemoryTests(unittest.TestCase):
             content=json.dumps({
                 "answer": "Sofwave uses ultrasound.",
                 "next_question": "Would you like to know what happens during a session?",
-                "booking_invitation": "You can book a complimentary consultation.",
+                "booking_route": "none", "booking_invitation": "You can book a complimentary consultation.",
             }),
         ))])
         result = generate_answer("What is Sofwave?", "Sofwave context.")
@@ -335,22 +339,50 @@ class ChatMemoryTests(unittest.TestCase):
             content=json.dumps({
                 "answer": "You can use the booking button on our website to choose a time for your consultation.",
                 "next_question": None,
-                "booking_invitation": None,
+                "booking_route": "none", "booking_invitation": None,
             }),
         ))])
         self.assertTrue(generate_answer("Can I arrange that online?", "")["show_booking"])
 
     @patch("app.services.rag_service.client.chat.completions.create")
-    def test_first_turn_request_to_book_a_complimentary_consultation_shows_button(self, completion):
-        completion.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
-            content=json.dumps({
-                "answer": "Please call the clinic to arrange your consultation.",
-                "next_question": None,
-                "booking_invitation": None,
-            }),
-        ))])
-        self.assertTrue(generate_answer("How do I book a complimentary consultation?", "")["show_booking"])
-        self.assertFalse(generate_answer("How can I reschedule my existing consultation?", "")["show_booking"])
+    def test_booking_button_is_driven_by_topic_without_a_specific_wording(self, completion):
+        for question, route in [
+            ("Is there anything available on Saturday?", "booking_information"),
+            ("Is there a penalty for changing my reservation?", "booking_information"),
+            ("¿Puedo ir sin cita?", "booking_information"),
+            ("下周能安排个时间吗？", "online_consultation"),
+            ("Could you cancel my existing appointment?", "call_clinic"),
+            ("I don't want to book.", "none"),
+        ]:
+            with self.subTest(question=question):
+                completion.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+                    content=json.dumps({
+                        "answer": "Here is the information you requested.",
+                        "booking_route": route, "booking_invitation": None, "next_question": None,
+                    }),
+                ))])
+                result = generate_answer(question, "")
+                self.assertEqual(result["show_booking"], route != "none")
+                self.assertFalse(result["request_contact"])
+
+    @patch("app.services.rag_service.client.chat.completions.create")
+    def test_online_and_phone_booking_guidance_both_show_the_consultation_button(self, completion):
+        question = "How to book?"
+        for route, history, reply in [
+            ("online_consultation", [{"role": "user", "content": "I am new here."}], "Use the booking button to pick a time."),
+            ("call_clinic", [{"role": "user", "content": "I am a returning patient."}], "Please call the clinic to change your appointment."),
+        ]:
+            with self.subTest(route=route):
+                completion.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+                    content=json.dumps({
+                        "answer": reply,
+                        "booking_route": route, "booking_invitation": None, "next_question": None,
+                    }),
+                ))])
+                result = generate_answer(question, "", history)
+                self.assertTrue(result["show_booking"])
+                self.assertFalse(result["request_contact"])
+                self.assertEqual(result["answer"], reply)
 
     def test_remove_inline_source_labels_preserves_regular_brackets(self):
         answer = remove_inline_source_labels(

@@ -116,6 +116,7 @@ async function widget(savedVersion = 'v1', options = {}) {
     addEventListener: (name, handler) => { env.windowHandlers[name] = handler; }};
   const window = {
     location: {hostname: '127.0.0.1'},
+    innerWidth: options.width ?? 1024,
     crypto: {randomUUID: () => '00000000-0000-4000-8000-' + String(++uuid).padStart(12, '0')},
     addEventListener: (name, handler) => { env.windowHandlers[name] = handler; },
     requestAnimationFrame: handler => handler(),
@@ -260,20 +261,21 @@ test('analytics uses a separate identifier that survives reload and resets with 
   assert.notEqual(restored.requests.at(-1).analytics_id, first.analytics_id);
 });
 
-test('booking appears before sources and leaves the contact action available without opening it', async () => {
-  const env = await widget();
-  env.reply = async () => ({
-    answer: 'Book a complimentary consultation to get started.',
-    show_booking: true, request_contact: true, knowledge_version: env.version,
+test('booking appears before sources and both actions remain accessible on desktop and mobile', async () => {
+  const bookingReply = {
+    answer: 'Book a complimentary consultation or ask us to call.\n\nWould you like to know how to prepare?',
+    show_booking: true, request_contact: true, knowledge_version: 'v1',
     sources: [{title: 'Consultation guide', url: 'https://www.vancouverlaser.com/'}],
-  });
+  };
+  const env = await widget();
+  env.reply = async () => bookingReply;
   await env.submit();
   const log = env.get('vl-ai-messages');
   const booking = log.findByClass('vl-ai-booking-open')[0];
   const sources = log.findByClass('vl-ai-sources')[0];
   assert.ok(booking && sources);
   assert.equal(booking.parent.children.indexOf(booking) + 1, booking.parent.children.indexOf(sources));
-  assert.equal(env.get('vl-ai-contact').hidden, true);
+  assert.equal(env.get('vl-ai-contact').hidden, false);
   assert.equal(env.contactButtons().length, 1);
 
   const restored = await env.reload();
@@ -281,6 +283,17 @@ test('booking appears before sources and leaves the contact action available wit
   await restored.submit();
   assert.equal(restored.requests.at(-1).follow_up_offered, true);
   assert.equal(restored.get('vl-ai-messages').findByClass('vl-ai-booking-open').length, 1);
+
+  const mobile = await widget('v1', {width: 375});
+  mobile.reply = async () => bookingReply;
+  await mobile.submit();
+  assert.equal(mobile.get('vl-ai-contact').hidden, false);
+  assert.notEqual(mobile.get('vl-ai-panel').inert, true);
+  assert.equal(mobile.get('vl-ai-messages').findByClass('vl-ai-booking-open').length, 1);
+  assert.ok(mobile.get('vl-ai-messages').text().includes('Would you like to know how to prepare?'));
+  assert.equal(mobile.contactButtons().length, 1);
+  mobile.contactButtons()[0].handlers.click();
+  assert.equal(mobile.get('vl-ai-contact').hidden, false);
 });
 
 test('the booking iframe loads on click and accepts messages only from the active booking frame', async () => {
@@ -297,6 +310,7 @@ test('the booking iframe loads on click and accepts messages only from the activ
   frame.contentWindow = {};
   dialog.showModal = () => { dialog.open = true; };
   dialog.close = () => { dialog.open = false; };
+  dialog.getBoundingClientRect = () => ({left: 20, right: 300, top: 20, bottom: 400});
   scroll.scrollTo = options => { scroll.lastTop = options.top; };
   const message = (data, override = {}) => env.windowHandlers.message({
     origin, source: frame.contentWindow, data: {source: 'vl-booking', ...data}, ...override,
@@ -315,7 +329,16 @@ test('the booking iframe loads on click and accepts messages only from the activ
   assert.equal(frame.style.height, '1401px');
   message({type: 'scroll-to-top'});
   assert.equal(scroll.lastTop, 0);
-  env.get('vl-ai-booking-close').handlers.click();
+  const inside = {target: dialog, clientX: 50, clientY: 50};
+  const outside = {target: dialog, clientX: 10, clientY: 10};
+  dialog.handlers.pointerdown(inside);
+  dialog.handlers.click(inside);
+  assert.equal(dialog.open, true);
+  dialog.handlers.pointerdown(inside);
+  dialog.handlers.click(outside);
+  assert.equal(dialog.open, true);
+  dialog.handlers.pointerdown(outside);
+  dialog.handlers.click(outside);
   assert.equal(dialog.open, false);
   message({type: 'resize', height: 1700});
   assert.equal(frame.style.height, '1401px');

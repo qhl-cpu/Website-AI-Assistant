@@ -109,9 +109,9 @@ deleted at startup, at local midnight, and when the database is used.
 ## Contact follow-up
 
 The public assistant returns `request_contact` alongside its answer. A direct
-price or detailed-quote request, a request to arrange a consultation/booking, a
-callback request (such as "让顾问联系我"), or clear acceptance of a previous human
-follow-up offer ("需要顾问联系你吗？" / "好的") can trigger the form immediately.
+price or detailed-quote request, a callback request (such as "让顾问联系我"), or
+clear acceptance of a previous human follow-up offer ("需要顾问联系你吗？" / "好的")
+can trigger the form immediately.
 A concrete personal treatment plan with practical detail also triggers immediately,
 such as "我想下个月做，通常需要几次？" after discussing BBL. This is a separate
 `treatment_plan` reason; it does not require three questions or an explicit booking
@@ -123,19 +123,25 @@ or exact-text matching rules. `scripts/evaluate_follow_up_policy.py` only suppli
 synthetic test conversations; the production assistant does not load its case list.
 Otherwise, treatment interest requires **three consecutive user questions about
 the same single treatment**, including the current question. Assistant messages
-do not count. Pronouns and treatment aliases are resolved using context; a topic
+do not count. A visitor's acceptance of a specific offer to explain a topic about
+the same treatment counts as a request for that information. Pronouns and
+treatment aliases are resolved using context; a topic
 change, a non-question, multiple treatments, or an ambiguous reference breaks the
 sequence. General educational questions count: the third question about the same
 treatment triggers even when it concerns mechanism, duration, or typical side
 effects rather than buying interest. One or two general questions such as "What is BBL?" do not trigger it;
 neither does "I'm interested" without a clear accepted follow-up offer.
+A booking question about the same treatment counts toward the sequence.
+The contact form, booking button, and a relevant educational question can all
+appear in the same reply when their conditions are met.
 
 Declined follow-ups and reported possible complications or urgent health concerns
 override all triggers, including a price question in the same message. An earlier
 explicit refusal remains in effect until the visitor explicitly asks for contact
 again. Dismissed/submitted forms and the employee assistant are
 always suppressed. For an available public form, a separate intent-classification
-call reads only user messages and the last assistant reply; it receives no clinic
+call reads user messages, the last assistant reply, and the question preceding
+each of the last three user turns when present. It receives no clinic
 knowledge, retrieved webpages, or answer-generation instructions. It returns a
 structured assessment with contact preference, quoted evidence, and numbered
 treatment questions. The backend validates current-message evidence for direct
@@ -149,16 +155,15 @@ call. Treatment/topic and direct-intent recognition still depend on the model;
 unit tests check enforcement separately from the opt-in live model evaluation.
 The widget sends `follow_up_offered` to indicate whether the preceding reply
 actually included the human follow-up action. Contextual acceptance requires this
-flag plus quoted offer evidence; accepting more educational information does not
-open the form. The API ignores this flag when history is empty or its knowledge
+flag plus quoted offer evidence. Accepting more educational information can count
+toward the three-question rule. The API ignores this flag when history is empty or its knowledge
 version is outdated.
 
-The widget displays an optional contact card to the left of the entire chat
-window. On narrow screens the card overlays the chat; dismiss it to return to
-the conversation. Name and either email or phone are required, together with
-explicit consent to share contact details and a conversation summary. Existing
-sections and the chat window retain their dimensions. The contact card scrolls
-independently when needed. Dismissing or successfully submitting the form stops
+The widget displays an optional contact card to the left of the chat on wide
+screens and above it on narrow screens. The contact card and the chat messages
+scroll independently. Name and either email or phone are required, together with
+explicit consent to share contact details and a conversation summary.
+Dismissing or successfully submitting the form stops
 further automatic invitations for that session. Each interested reply includes
 a **Request a follow-up from our team** button. This requests contact from a real
 clinic team member; it does not start a live chat. The button remains usable after

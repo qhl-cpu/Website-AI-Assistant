@@ -16,8 +16,8 @@
     <section id="vl-ai-contact" role="dialog" aria-labelledby="vl-ai-contact-title" aria-describedby="vl-ai-contact-subtitle" hidden>
       <div class="vl-ai-contact-heading">
         <h2 id="vl-ai-contact-title">Let’s help you take the next step</h2>
-        <button id="vl-ai-contact-dismiss" type="button" aria-label="Dismiss contact form and return to chat">
-          <span class="vl-ai-contact-back">← Back to chat</span><span class="vl-ai-contact-x" aria-hidden="true">×</span>
+        <button id="vl-ai-contact-dismiss" type="button" aria-label="Close contact form">
+          <span class="vl-ai-contact-back">Close form</span><span class="vl-ai-contact-x" aria-hidden="true">×</span>
         </button>
       </div>
       <form id="vl-ai-contact-form">
@@ -93,13 +93,8 @@
     </div>
   </div>
 
-  <dialog id="vl-ai-booking-dialog" aria-labelledby="vl-ai-booking-title">
-    <header class="vl-ai-booking-header">
-      <h2 id="vl-ai-booking-title">Book a complimentary consultation</h2>
-      <button id="vl-ai-booking-close" type="button" aria-label="Close booking and return to chat" autofocus>×</button>
-      <a href="https://booking.vancouverlaser.com/" target="_blank" rel="noopener noreferrer">Open booking in a new tab</a>
-    </header>
-    <div id="vl-ai-booking-scroll">
+  <dialog id="vl-ai-booking-dialog" aria-label="Book a complimentary consultation">
+    <div id="vl-ai-booking-scroll" tabindex="0" autofocus>
       <iframe id="vl-booking-iframe" title="Book a complimentary consultation" loading="lazy" scrolling="no"></iframe>
     </div>
   </dialog>
@@ -374,8 +369,7 @@
   }
 
   #vl-ai-widget .vl-ai-contact-open:focus-visible,
-  #vl-ai-widget .vl-ai-booking-open:focus-visible,
-  #vl-ai-widget #vl-ai-booking-close:focus-visible {
+  #vl-ai-widget .vl-ai-booking-open:focus-visible {
     outline: 2px solid var(--vl-ai-gold-dark);
     outline-offset: 3px;
   }
@@ -401,40 +395,6 @@
 
   #vl-ai-widget #vl-ai-booking-dialog::backdrop {
     background: rgba(0, 0, 0, 0.55);
-  }
-
-  #vl-ai-widget .vl-ai-booking-header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 4px 12px;
-    padding: 12px 16px;
-    border-bottom: 1px solid var(--vl-ai-border);
-  }
-
-  #vl-ai-widget #vl-ai-booking-title {
-    margin: 0;
-    font: 600 18px/1.3 Georgia, "Times New Roman", serif;
-    color: var(--vl-ai-black);
-  }
-
-  #vl-ai-widget .vl-ai-booking-header a {
-    font: 400 13px/1.4 "Inter", "Helvetica Neue", Arial, sans-serif;
-    color: var(--vl-ai-black);
-    text-decoration: underline;
-  }
-
-  #vl-ai-widget #vl-ai-booking-close {
-    grid-row: span 2;
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: var(--vl-ai-cream);
-    color: var(--vl-ai-black);
-    font: 400 26px/1 Arial, sans-serif;
-    cursor: pointer;
   }
 
   #vl-ai-widget #vl-ai-booking-scroll {
@@ -632,14 +592,29 @@
     display: none;
   }
 
-  /* A separate card overlays the chat when there is no room beside it. */
+  /* On narrow screens, stack the contact card and chat so both remain usable. */
   @media (max-width: 799px) {
+    #vl-ai-windows {
+      flex-direction: column;
+      gap: 8px;
+      max-height: calc(100vh - 120px);
+      max-height: calc(100dvh - 120px);
+    }
+
     #vl-ai-contact {
-      position: absolute;
-      inset: 0;
-      z-index: 1;
       width: 100%;
-      max-height: 100%;
+      max-height: min(35vh, 320px);
+      max-height: min(35dvh, 320px);
+    }
+
+    #vl-ai-panel {
+      box-sizing: border-box;
+      flex-shrink: 1;
+      min-height: 0;
+    }
+
+    #vl-ai-messages {
+      min-height: 0;
     }
 
     .vl-ai-contact-heading {
@@ -711,6 +686,8 @@
 
     #vl-ai-windows {
       bottom: 72px;
+      max-height: calc(100vh - 100px);
+      max-height: calc(100dvh - 100px);
     }
 
     #vl-ai-panel {
@@ -795,7 +772,6 @@
     renderConversation();
     updateSessionChoice();
     renderSessionNotice();
-    window.addEventListener("resize", renderContactSection);
     input.addEventListener("input", recordInputActivity);
     contactForm.addEventListener("input", function () {
       recordInputActivity();
@@ -831,8 +807,13 @@
       scrollToBottom();
     });
     contactForm.addEventListener("submit", submitContact);
-    document.getElementById("vl-ai-booking-close").addEventListener("click", function () {
-      bookingDialog.close();
+    let bookingBackdropPressed = false;
+    bookingDialog.addEventListener("pointerdown", function (event) {
+      bookingBackdropPressed = isBookingBackdrop(event);
+    });
+    bookingDialog.addEventListener("click", function (event) {
+      if (bookingBackdropPressed && isBookingBackdrop(event)) bookingDialog.close();
+      bookingBackdropPressed = false;
     });
     window.addEventListener("message", function (event) {
       if (!bookingDialog.open || event.origin !== bookingOrigin ||
@@ -968,8 +949,7 @@
           });
         }
         rememberExchange(userMessage, data);
-        // Leave the booking action reachable on mobile when both actions are available.
-        conversationState.contactOffered = data.request_contact === true && data.show_booking !== true;
+        conversationState.contactOffered = data.request_contact === true;
         saveConversationState();
         renderContactSection();
       } catch (error) {
@@ -1028,8 +1008,6 @@
       setTimeout(function () {
         if (sessionPaused) {
           continueButton.focus();
-        } else if (!contactSection.hidden && window.innerWidth < 800) {
-          (contactForm.hidden ? document.getElementById("vl-ai-contact-dismiss") : contactName).focus();
         } else {
           input.focus();
         }
@@ -1075,11 +1053,17 @@
       bookingDialog.showModal();
     }
 
+    function isBookingBackdrop(event) {
+      if (event.target !== bookingDialog) return false;
+      // Backdrop events target the dialog too, so exclude clicks within its bounds.
+      const bounds = bookingDialog.getBoundingClientRect();
+      return event.clientX < bounds.left || event.clientX >= bounds.right ||
+        event.clientY < bounds.top || event.clientY >= bounds.bottom;
+    }
+
     function renderContactSection() {
       contactSection.hidden = sessionPaused || conversationState.contactDismissed ||
         !(conversationState.contactOffered || conversationState.contactSubmitted);
-      panel.inert = !contactSection.hidden && window.innerWidth < 800;
-      contactSection.setAttribute("aria-modal", String(panel.inert));
       contactForm.hidden = conversationState.contactSubmitted === true;
       if (conversationState.contactSubmitted) {
         contactStatus.textContent = "Thank you! Your details have been saved for our team to follow up. And we will call you back during our business hour.";
