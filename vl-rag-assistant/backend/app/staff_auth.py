@@ -105,7 +105,7 @@ def redirect_to_login(path: str = "/apps"):
 
 
 def safe_next(value: str) -> str:
-    return value if value in {"/apps", "/internal", "/admin/inquiries"} else "/apps"
+    return value if value in {"/apps", "/internal", "/admin/inquiries", "/admin/chat-analytics"} else "/apps"
 
 
 def secure_cookie(request: Request) -> bool:

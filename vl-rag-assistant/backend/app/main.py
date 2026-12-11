@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from app.admin.knowledge import router as knowledge_admin_router, require_admin
 from app.admin.inquiries import router as inquiries_admin_router
+from app.admin.analytics import router as analytics_admin_router
 from app.core.config import (
     ALLOWED_ORIGINS,
     CHAT_IP_DAILY_REQUESTS,
@@ -40,6 +41,7 @@ from app.schemas import (
     SearchResponse,
 )
 from app.services.rag_service import answer_question, debug_search
+from app.services import chat_analytics
 from app.services.follow_up_service import save_follow_up, list_follow_ups
 from app.services.inquiry_email_service import deliver_pending_notifications, notification_worker
 from app.services.rate_limiter import (
@@ -94,13 +96,18 @@ follow_up_rate_limiter = InMemorySlidingWindowRateLimiter(
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    worker = asyncio.create_task(notification_worker())
+    workers = (
+        asyncio.create_task(notification_worker()),
+        asyncio.create_task(chat_analytics.retention_worker()),
+    )
     try:
         yield
     finally:
-        worker.cancel()
-        with suppress(asyncio.CancelledError):
-            await worker
+        for worker in workers:
+            worker.cancel()
+        for worker in workers:
+            with suppress(asyncio.CancelledError):
+                await worker
 
 
 app = FastAPI(
@@ -114,6 +121,7 @@ app = FastAPI(
 
 app.include_router(knowledge_admin_router)
 app.include_router(inquiries_admin_router)
+app.include_router(analytics_admin_router)
 app.include_router(internal_router)
 app.include_router(portal_router)
 
@@ -229,8 +237,8 @@ def search(request: SearchRequest):
     response_model=ChatResponse,
     responses={429: {"description": "Chat rate limit exceeded."}},
 )
-def chat(request: ChatRequest, http_request: Request):
-    return run_chat(request, http_request)
+def chat(request: ChatRequest, http_request: Request, background_tasks: BackgroundTasks):
+    return run_chat(request, http_request, background_tasks=background_tasks)
 
 
 @app.post("/follow-ups", response_model=FollowUpResponse)
@@ -273,7 +281,10 @@ def internal_chat(request: ChatRequest, http_request: Request):
     return JSONResponse(result.model_dump(), headers={"Cache-Control": "no-store"})
 
 
-def run_chat(request: ChatRequest, http_request: Request, *, internal: bool = False):
+def run_chat(
+    request: ChatRequest, http_request: Request, *, internal: bool = False,
+    background_tasks: BackgroundTasks | None = None,
+):
     """Handle a validated chat request and enforce visitor and IP limits.
 
     Args:
@@ -323,6 +334,8 @@ def run_chat(request: ChatRequest, http_request: Request, *, internal: bool = Fa
             headers={"Retry-After": str(retry_after)},
         )
 
+    analytics_id = request.analytics_id if not internal and background_tasks is not None else None
+    analytics_day = chat_analytics.today() if analytics_id is not None else None
     try:
         get_version = current_internal_knowledge_version if internal else current_knowledge_version
         version = get_version()
@@ -339,12 +352,18 @@ def run_chat(request: ChatRequest, http_request: Request, *, internal: bool = Fa
                 options["contact_status"] = request.contact_status
             if not internal and not history_reset and history and request.follow_up_offered:
                 options["follow_up_offered"] = True
+            if analytics_id is not None:
+                options["collect_analytics"] = True
             result = answer_question(request.message, history=history, **options)
             latest_version = get_version()
             if latest_version == version:
-                return ChatResponse(
+                analytics_topics = result.pop("analytics_topics", ())
+                response = ChatResponse(
                     **result, knowledge_version=version, history_reset=history_reset,
                 )
+                if analytics_id is not None and analytics_topics:
+                    background_tasks.add_task(chat_analytics.record_turn, analytics_id, analytics_day, analytics_topics)
+                return response
             version = latest_version
             history = []
             history_reset = True

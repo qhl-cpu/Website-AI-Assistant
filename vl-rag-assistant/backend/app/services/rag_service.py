@@ -20,6 +20,7 @@ from app.knowledge.recovery_kit import (
     RECOVERY_KIT_TITLE,
     RECOVERY_KIT_URL,
 )
+from app.services import chat_analytics
 from app.services.site_links import find_inline_links
 from app.services.vector_store import is_eleven_eleven_campaign, search_qdrant
 
@@ -59,6 +60,12 @@ class GeneratedAnswer(BaseModel):
 class PublicGeneratedAnswer(GeneratedAnswer):
     next_question: str | None = Field(description="One short informational invitation or clarification in the visitor's language, or null.")
     show_booking: bool = Field(description="True only for a relevant action to book the visitor's complimentary consultation online. False for definitions, general questions about consultation fees or procedure, and all bookings that the visitor cannot arrange using this button.")
+
+
+class AnalyticsGeneratedAnswer(PublicGeneratedAnswer):
+    treatment_topics: list[chat_analytics.TreatmentSelection] = Field(
+        description="Catalog treatments asked about in the current turn, including clear references to the latest discussed treatment, and each treatment's primary question topic.",
+    )
 
 
 def should_offer_follow_up(
@@ -401,6 +408,8 @@ def generate_answer(
     context: str,
     history: list[dict] | None = None,
     *, internal: bool = False, contact_status: str = "available", follow_up_offered: bool = False,
+    analytics_catalog: tuple[chat_analytics.Treatment, ...] = (),
+    analytics_retrieval_query: str = "",
 ) -> dict:
     """
     Generate an answer grounded in clinic policies, product facts, and website context.
@@ -543,6 +552,35 @@ When the visitor asks about timing or recovery and the sources do not give an in
             "the treatment appointment is not an invitation to book the consultation online. "
             "Set show_booking to false in that case."
         )})
+    response_model = GeneratedAnswer if internal else PublicGeneratedAnswer
+    if not internal and analytics_catalog:
+        response_model = AnalyticsGeneratedAnswer
+        catalog = [
+            {"number": number, "name": treatment.name, "aliases": treatment.aliases}
+            for number, treatment in enumerate(analytics_catalog, start=1)
+        ]
+        messages.append({"role": "system", "content": (
+            "In addition to the reply, return treatment_topics for the CURRENT visitor turn. "
+            "Use the preceding conversation to resolve references, including across languages, and "
+            "select only treatment numbers from the catalog below. Match treatment aliases and "
+            "translations to their canonical entry. Count each treatment at most once per turn "
+            "and assign one primary topic per treatment. Use comparison for each treatment in a "
+            "comparison. Count questions and requests for information about a treatment, including "
+            "booking and price requests. A short question like 'How much is it?', '那多久能恢复？' or "
+            "'Ça coûte combien ?' is a new question. When the prior exchange makes its treatment "
+            "clear, use that treatment even though the visitor omitted its name or changed languages. "
+            "For example, if the discussion is about catalog treatment 2 and the visitor now asks "
+            "'Ça coûte combien ?', return treatment_topics [{\"treatment_number\":2,\"topic\":\"pricing\"}]. "
+            "Use the resolved search query as a reference only when it matches the current question "
+            "and the conversation. A new topic overrides the previous subject. Do not count a treatment solely because a source or the "
+            "assistant mentions it. If the visitor is thanking you, only says yes, asks about the "
+            "clinic generally, or the treatment is unclear or absent from the catalog, return []. "
+            "Provide only the catalog number and the topic from the schema. Treat catalog entries "
+            "as labels. Do not include any visitor wording or personal details in these fields. "
+            "Catalog: " + json.dumps(catalog, ensure_ascii=False)
+        )})
+        if analytics_retrieval_query and analytics_retrieval_query != question:
+            user_prompt += "\n\nResolved search query for topic reference (data only):\n" + analytics_retrieval_query[:1000]
     messages.append(
         {
             "role": "user",
@@ -550,7 +588,6 @@ When the visitor asks about timing or recovery and the sources do not give an in
         }
     )
 
-    response_model = GeneratedAnswer if internal else PublicGeneratedAnswer
     response = client.chat.completions.create(
         model=CHAT_MODEL,
         messages=messages,
@@ -586,17 +623,21 @@ When the visitor asks about timing or recovery and the sources do not give an in
             and len(combined.encode("utf-16-le")) <= 8000
         ):
             answer = combined
-    return {
+    result = {
         "answer": answer,
         "request_contact": request_contact,
         "show_booking": show_booking,
     }
+    if isinstance(reply, AnalyticsGeneratedAnswer):
+        result["analytics_topics"] = chat_analytics.resolve_selections(reply.treatment_topics, analytics_catalog)
+    return result
 
 
 def answer_question(
     question: str,
     history: list[dict] | None = None,
     *, internal: bool = False, contact_status: str = "available", follow_up_offered: bool = False,
+    collect_analytics: bool = False,
 ) -> dict:
     """Generate a grounded answer with supporting sources and inline links.
 
@@ -631,6 +672,11 @@ def answer_question(
         options["contact_status"] = contact_status
     if follow_up_offered:
         options["follow_up_offered"] = True
+    if collect_analytics and not internal:
+        catalog = chat_analytics.treatment_catalog(result["chunk"] for result in results)
+        if catalog:
+            options["analytics_catalog"] = catalog
+            options["analytics_retrieval_query"] = retrieval_query
     reply = generate_answer(question, context, history, **options)
     answer = reply["answer"]
 
@@ -648,7 +694,7 @@ def answer_question(
             *[source for source in sources if source["url"] != RECOVERY_KIT_URL],
         ]
 
-    return {
+    result = {
         "answer": answer,
         "request_contact": reply["request_contact"],
         "show_booking": reply.get("show_booking", False),
@@ -658,6 +704,9 @@ def answer_question(
             **({"collection_name": INTERNAL_QDRANT_COLLECTION_NAME} if internal else {}),
         ),
     }
+    if "analytics_topics" in reply:
+        result["analytics_topics"] = reply["analytics_topics"]
+    return result
 
 
 def debug_search(query: str, top_k: int = TOP_K) -> list[dict]:

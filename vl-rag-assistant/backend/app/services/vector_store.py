@@ -77,7 +77,7 @@ def iter_published_page_chunks(*, collection_name: str | None = None) -> Iterato
             ),
             limit=256,
             offset=offset,
-            with_payload=["status", "title", "url", "section_type", "text"],
+            with_payload=["status", "title", "url", "section_type", "text", "post_type", "page_type"],
             with_vectors=False,
             timeout=2,
         )

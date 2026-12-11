@@ -83,6 +83,29 @@ badge values are not stored in browser storage. The browser stores the session
 cookie for 20 hours; each tool checks it on the server. Both applications still need their normal deployment
 before hosted counts can use the new endpoint; this feature does not deploy them.
 
+## Chat Analytics
+
+Sign in at **Your apps → Chat Analytics** to see the most asked about
+treatments over the last 7 or 30 days or a custom range. Dates use Vancouver
+time. Questions count once per treatment per visitor message. Comparisons can
+count for each treatment they cover. Conversations are deduplicated per
+treatment across the entire selected range. Selecting a treatment shows grouped
+questions with counts.
+
+Collection begins when the updated public widget and backend are in use. The
+answer model uses published treatment pages to classify the current message
+into fixed topics. Unrecognized topics outside the published catalog and
+employee chats do not count. The separate SQLite database stores only daily
+counts, clinic treatment names and keys, topic codes, and a hash of a random
+analytics ID that is independent of the chat and follow-up identifiers. The report
+does not expose that hash. Neither transcripts nor visitor details enter the
+analytics database.
+
+The analytics database defaults to `chat-analytics.sqlite3` beside
+`FOLLOW_UP_DB_PATH`. Use a persistent volume or set `CHAT_ANALYTICS_DB_PATH` to
+an absolute path on one. Data older than 365 Vancouver calendar days is
+deleted at startup, at local midnight, and when the database is used.
+
 ## Contact follow-up
 
 The public assistant returns `request_contact` alongside its answer. A direct

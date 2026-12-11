@@ -1,7 +1,7 @@
 import re
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import UUID4, BaseModel, Field, field_validator, model_validator
 
 
 MAX_CHAT_HISTORY_MESSAGES = 60
@@ -36,6 +36,8 @@ class ChatRequest(BaseModel):
 
     # Optional ID for tracking one conversation session.
     session_id: Optional[str] = Field(default=None, max_length=128)
+    # Independent random ID for aggregate counts. It is never used for follow-ups.
+    analytics_id: UUID4 | None = None
     contact_status: Literal["available", "dismissed", "submitted"] = "available"
     # Whether the previous assistant reply actually included the follow-up action.
     follow_up_offered: bool = False

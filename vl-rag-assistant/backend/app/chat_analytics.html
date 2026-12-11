@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Chat Analytics · Vancouver Laser</title>
+  <style nonce="__CSP_NONCE__">
+    :root { color-scheme: light; font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #26352d; background: #f6f7f4; --line: #e0e6dd; --muted: #53665b; --green: #38614e; --soft: #edf3ed; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    .wrap { width: min(1120px, calc(100% - 48px)); margin-inline: auto; }
+    header { background: #fff; border-bottom: 1px solid var(--line); }
+    header .wrap { min-height: 70px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    header a { color: inherit; text-decoration: none; font-size: .85rem; font-weight: 600; }
+    header a:hover { text-decoration: underline; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .mark { font: 1.65rem Georgia, serif; color: #8b6e40; border-right: 1px solid var(--line); padding-right: 12px; }
+    main { padding: 40px 0; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(2rem, 4vw, 3.1rem); line-height: 1.15; letter-spacing: -.05em; font-weight: 650; }
+    h2 { font-size: 1.08rem; font-weight: 650; }
+    .intro { color: var(--muted); margin-top: 9px; }
+    .toolbar { margin: 27px 0 18px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .ranges { display: flex; flex-wrap: wrap; gap: 6px; }
+    button, input { font: inherit; }
+    button, input[type="date"] { color: inherit; padding: .55rem .7rem; border: 1px solid #cfdbcf; border-radius: 8px; background: #fff; font-size: .84rem; }
+    button { cursor: pointer; font-weight: 600; }
+    button:hover { background: var(--soft); }
+    button[aria-pressed="true"], .apply { background: var(--green); border-color: var(--green); color: #fff; }
+    .apply:hover { background: #2d503f; }
+    :focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+    #range-label { color: var(--muted); font-size: .84rem; margin-left: auto; }
+    form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: -5px 0 16px; }
+    label { font-size: .78rem; font-weight: 600; display: grid; gap: 4px; }
+    .panels { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .9fr); gap: 18px; align-items: start; }
+    .card { border: 1px solid var(--line); border-radius: 16px; background: #fff; overflow: hidden; min-width: 0; }
+    .card-heading { padding: 16px 17px; border-bottom: 1px solid var(--line); }
+    .card-heading p { margin-top: 3px; font-size: .82rem; color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+    th, td { padding: 10px 13px; text-align: right; font-variant-numeric: tabular-nums; }
+    th { background: #f5f7f4; color: var(--muted); font-size: .74rem; font-weight: 600; }
+    th:first-child, td:first-child { text-align: left; }
+    td { border-top: 1px solid var(--line); }
+    .treatment-button { width: 100%; text-align: left; padding: 5px 7px; color: var(--green); border: 1px solid transparent; background: transparent; overflow-wrap: anywhere; }
+    .treatment-button[aria-pressed="true"] { background: var(--soft); border-color: #c6d9ca; color: #254333; }
+    .empty { padding: 16px 17px; color: var(--muted); font-size: .88rem; }
+    .error { margin-bottom: 12px; color: #943e30; font-size: .88rem; }
+    .note { margin-top: 16px; color: var(--muted); font-size: .79rem; }
+    @media (max-width: 790px) { .panels { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 480px) { .wrap { width: calc(100% - 24px); } main { padding-top: 25px; } #range-label { margin-left: 0; } th, td { padding-inline: 9px; } }
+  </style>
+</head>
+<body data-today="__TODAY__" data-earliest="__EARLIEST__">
+  <header><div class="wrap">
+    <a class="brand" href="/apps"><span class="mark" aria-hidden="true">VL</span> Vancouver Laser</a>
+    <a href="/apps">All apps</a>
+  </div></header>
+  <main class="wrap">
+    <h1>Chat Analytics</h1>
+    <p class="intro">See what website visitors ask about by treatment.</p>
+    <div class="toolbar">
+      <div class="ranges" role="group" aria-label="Date range">
+        <button type="button" id="week" aria-pressed="true">Last 7 days</button>
+        <button type="button" id="month" aria-pressed="false">Last 30 days</button>
+        <button type="button" id="custom" aria-pressed="false" aria-controls="custom-range">Custom range</button>
+      </div>
+      <p id="range-label"></p>
+    </div>
+    <form id="custom-range" hidden>
+      <label>From <input id="start" type="date" required></label>
+      <label>To <input id="end" type="date" required></label>
+      <button class="apply" type="submit">Apply dates</button>
+    </form>
+    <p id="error" class="error" role="alert" hidden></p>
+    <div class="panels">
+      <section class="card" aria-labelledby="treatments-title">
+        <div class="card-heading">
+          <h2 id="treatments-title">Most asked about</h2>
+          <p>Ranked by question count. Select a treatment to see its common questions.</p>
+        </div>
+        <p class="empty" id="rank-status" role="status">Loading treatments…</p>
+        <table id="ranking" aria-labelledby="treatments-title" hidden>
+          <thead><tr><th scope="col">Treatment</th><th scope="col">Questions</th><th scope="col">Conversations</th></tr></thead>
+          <tbody id="treatment-rows"></tbody>
+        </table>
+      </section>
+      <section class="card" id="detail" aria-labelledby="detail-title">
+        <div class="card-heading">
+          <h2 id="detail-title">Common questions</h2>
+          <p>Grouped by topic.</p>
+        </div>
+        <p class="empty" id="detail-status" role="status">Choose a treatment to see its questions.</p>
+        <table id="questions" aria-labelledby="detail-title" hidden>
+          <thead><tr><th scope="col">Question</th><th scope="col">Count</th></tr></thead>
+          <tbody id="question-rows"></tbody>
+        </table>
+      </section>
+    </div>
+    <p class="note">Dates use Vancouver time. Each conversation is counted once per treatment in the selected range. Comparisons may count for multiple treatments. Data is kept for up to 365 days.</p>
+  </main>
+  <script nonce="__CSP_NONCE__">
+    "use strict";
+
+    const $ = id => document.getElementById(id);
+    const {today, earliest} = document.body.dataset;
+    const rangeButtons = ["week", "month", "custom"];
+    const dateLabel = new Intl.DateTimeFormat("en-CA", {dateStyle: "medium", timeZone: "UTC"});
+    const number = new Intl.NumberFormat();
+    let rangeGeneration = 0;
+    let detailGeneration = 0;
+    let activeRange;
+    let selectedButton;
+
+    for (const input of [$("start"), $("end")]) {
+      input.min = earliest;
+      input.max = today;
+    }
+
+    function dateBefore(days) {
+      const date = new Date(today + "T12:00:00Z");
+      date.setUTCDate(date.getUTCDate() - days);
+      return date.toISOString().slice(0, 10);
+    }
+
+    function selectRange(id) {
+      for (const button of rangeButtons) $(button).setAttribute("aria-pressed", String(button === id));
+      $("custom-range").hidden = id !== "custom";
+    }
+
+    function makeNode(tag, value) {
+      const node = document.createElement(tag);
+      if (value !== undefined) node.textContent = value;
+      return node;
+    }
+
+    function status(id, message) {
+      $(id).textContent = message;
+      $(id).hidden = !message;
+    }
+
+    async function fetchRows(range, treatment) {
+      const params = new URLSearchParams(range);
+      if (treatment) params.set("treatment", treatment);
+      const response = await fetch("/admin/chat-analytics/report?" + params, {cache: "no-store"});
+      if (response.status === 401) {
+        location.assign("/apps?next=%2Fadmin%2Fchat-analytics");
+        throw new Error("Your session expired.");
+      }
+      if (!response.ok) throw new Error("The report could not be loaded. Try again shortly.");
+      return (await response.json()).rows;
+    }
+
+    async function loadDetails(treatment, button) {
+      const generation = ++detailGeneration;
+      selectedButton?.setAttribute("aria-pressed", "false");
+      selectedButton = button;
+      button.setAttribute("aria-pressed", "true");
+      $("detail-title").textContent = treatment.treatment_name + " · Common questions";
+      $("questions").hidden = true;
+      $("question-rows").replaceChildren();
+      status("detail-status", "Loading questions…");
+      if (window.matchMedia("(max-width: 790px)").matches) $("detail").scrollIntoView({block: "nearest"});
+      try {
+        const rows = await fetchRows(activeRange, treatment.treatment_key);
+        if (generation !== detailGeneration) return;
+        for (const question of rows) {
+          const row = makeNode("tr");
+          row.append(makeNode("td", question.question), makeNode("td", number.format(question.questions)));
+          $("question-rows").append(row);
+        }
+        $("questions").hidden = rows.length === 0;
+        status("detail-status", rows.length ? "" : "No grouped questions for this treatment.");
+      } catch (error) {
+        if (generation === detailGeneration) status("detail-status", error.message);
+      }
+    }
+
+    async function loadRange(start, end) {
+      if (!start || !end || start < earliest || end > today || start > end) {
+        status("error", "Choose a valid date range within the last 365 days.");
+        return;
+      }
+      const generation = ++rangeGeneration;
+      ++detailGeneration;
+      activeRange = {start, end};
+      selectedButton = null;
+      $("start").value = start;
+      $("end").value = end;
+      $("range-label").textContent = dateLabel.formatRange(new Date(start + "T12:00:00Z"), new Date(end + "T12:00:00Z"));
+      status("error", "");
+      status("rank-status", "Loading treatments…");
+      $("ranking").hidden = true;
+      $("questions").hidden = true;
+      $("detail-title").textContent = "Common questions";
+      status("detail-status", "Choose a treatment to see its questions.");
+      $("treatment-rows").replaceChildren();
+      $("question-rows").replaceChildren();
+      try {
+        const rows = await fetchRows(activeRange);
+        if (generation !== rangeGeneration) return;
+        for (const treatment of rows) {
+          const row = makeNode("tr");
+          const name = makeNode("td");
+          const button = makeNode("button", treatment.treatment_name);
+          button.type = "button";
+          button.className = "treatment-button";
+          button.setAttribute("aria-pressed", "false");
+          button.setAttribute("aria-controls", "detail");
+          button.addEventListener("click", () => loadDetails(treatment, button));
+          name.append(button);
+          row.append(name, makeNode("td", number.format(treatment.questions)), makeNode("td", number.format(treatment.conversations)));
+          $("treatment-rows").append(row);
+        }
+        $("ranking").hidden = rows.length === 0;
+        status("rank-status", rows.length ? "" : "No treatment questions recorded for these dates.");
+      } catch (error) {
+        if (generation !== rangeGeneration) return;
+        status("rank-status", "");
+        status("error", error.message);
+      }
+    }
+
+    $("week").addEventListener("click", () => { selectRange("week"); loadRange(dateBefore(6), today); });
+    $("month").addEventListener("click", () => { selectRange("month"); loadRange(dateBefore(29), today); });
+    $("custom").addEventListener("click", () => { selectRange("custom"); $("start").focus(); });
+    $("custom-range").addEventListener("submit", event => {
+      event.preventDefault();
+      loadRange($("start").value, $("end").value);
+    });
+    loadRange(dateBefore(6), today);
+  </script>
+</body>
+</html>

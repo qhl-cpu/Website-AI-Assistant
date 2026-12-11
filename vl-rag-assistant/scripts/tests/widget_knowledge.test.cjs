@@ -115,7 +115,8 @@ async function widget(savedVersion = 'v1', options = {}) {
   const document = {getElementById: get, createElement: tagName => new Element(tagName),
     addEventListener: (name, handler) => { env.windowHandlers[name] = handler; }};
   const window = {
-    location: {hostname: '127.0.0.1'}, crypto: {randomUUID: () => 'test-id-' + (++uuid)},
+    location: {hostname: '127.0.0.1'},
+    crypto: {randomUUID: () => '00000000-0000-4000-8000-' + String(++uuid).padStart(12, '0')},
     addEventListener: (name, handler) => { env.windowHandlers[name] = handler; },
     requestAnimationFrame: handler => handler(),
     setTimeout: (handler, delay) => { const id = ++nextTimerId; timers.set(id, {handler, delay}); return id; },
@@ -243,6 +244,20 @@ test('the contact section appears only when the backend detects interest', async
   const interested = await interestedWidget();
   assert.equal(interested.get('vl-ai-contact').hidden, false);
   assert.equal(interested.contactButtons().length, 1);
+});
+
+test('analytics uses a separate identifier that survives reload and resets with a new chat', async () => {
+  const env = await widget();
+  await env.submit();
+  const first = env.requests[0];
+  assert.ok(first.analytics_id);
+  assert.notEqual(first.analytics_id, first.session_id);
+  const restored = await env.reload();
+  await restored.submit();
+  assert.equal(restored.requests.at(-1).analytics_id, first.analytics_id);
+  restored.newChat();
+  await restored.submit();
+  assert.notEqual(restored.requests.at(-1).analytics_id, first.analytics_id);
 });
 
 test('booking appears before sources and leaves the contact action available without opening it', async () => {

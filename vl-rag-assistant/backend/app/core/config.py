@@ -110,6 +110,9 @@ CHAT_MODEL = os.getenv("CHAT_MODEL", "gpt-4o-mini")
 FOLLOW_UP_DB_PATH = Path(
     os.getenv("FOLLOW_UP_DB_PATH", "").strip() or PROJECT_ROOT / "data" / "follow-ups.sqlite3"
 ).expanduser()
+CHAT_ANALYTICS_DB_PATH = Path(
+    os.getenv("CHAT_ANALYTICS_DB_PATH", "").strip() or FOLLOW_UP_DB_PATH.with_name("chat-analytics.sqlite3")
+).expanduser()
 
 TOP_K = int(os.getenv("TOP_K", "8"))
 MAX_CONTEXT_CHARS_PER_CHUNK = int(os.getenv("MAX_CONTEXT_CHARS_PER_CHUNK", "1200"))

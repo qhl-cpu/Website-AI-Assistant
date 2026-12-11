@@ -916,6 +916,7 @@
           body: JSON.stringify({
             message: userMessage,
             session_id: sessionId,
+            analytics_id: conversationState.analyticsId,
             contact_status: conversationState.contactSubmitted ? "submitted" :
               conversationState.contactDismissed ? "dismissed" : "available",
             follow_up_offered: conversationState.transcript.at(-1)?.request_contact === true,
@@ -1600,6 +1601,9 @@
         }
         return {state: {
           sessionId: parsed.sessionId,
+          analyticsId: typeof parsed.analyticsId === "string" &&
+            /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(parsed.analyticsId)
+            ? parsed.analyticsId : newAnalyticsId(),
           history: sanitizeHistory(parsed.history),
           // Migrate the existing storage format without losing visible messages.
           transcript: transcript,
@@ -1616,8 +1620,12 @@
     }
 
     function createConversationState() {
-      return {sessionId: createSessionId(), history: [], transcript: [],
+      return {sessionId: createSessionId(), analyticsId: newAnalyticsId(), history: [], transcript: [],
         knowledgeVersion: null, lastActivityAt: Date.now()};
+    }
+
+    function newAnalyticsId() {
+      return typeof window.crypto?.randomUUID === "function" ? window.crypto.randomUUID() : null;
     }
 
     function applyConversationState(nextState) {
