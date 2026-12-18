@@ -140,6 +140,7 @@ async function widget(savedVersion = 'v1', options = {}) {
         return {ok: true, json: async () => ({saved: true})};
       }
       env.requests.push(payload);
+      if (env.chatResponse) return env.chatResponse();
       const data = env.reply ? await env.reply() : {
         answer: 'I do not have enough information.', sources: [],
         knowledge_version: env.version, history_reset: false,
@@ -202,6 +203,62 @@ test('a failed version check blocks the question and keeps the unsent draft', as
   assert.equal(env.requests.length, 0);
   assert.equal(env.get('vl-ai-input').value, 'When is the Aurora Demo Evening?');
   assert.equal(env.get('vl-ai-send').disabled, false);
+});
+
+test('visitors can draft but cannot send during the version check or answer', async () => {
+  const env = await widget();
+  const input = env.get('vl-ai-input');
+  const send = env.get('vl-ai-send');
+  const submit = () => env.get('vl-ai-form').handlers.submit({preventDefault() {}});
+  let checked, answered;
+  env.versionReply = () => new Promise(resolve => { checked = resolve; });
+  env.reply = () => new Promise(resolve => { answered = resolve; });
+  const pending = env.submit();
+  assert.equal(input.value, '');
+  assert.equal(input.disabled, false);
+  input.value = 'How do I';
+  input.handlers.input();
+  assert.equal(send.disabled, true);
+  await submit();
+  assert.equal(env.requests.length, 0);
+  checked({ok: true, json: async () => ({knowledge_version: 'v1'})});
+  await flush();
+  assert.equal(env.requests[0].message, 'When is the Aurora Demo Evening?');
+  assert.equal(input.value, 'How do I');
+  assert.equal(input.disabled, false);
+  input.value += ' book?';
+  input.handlers.input();
+  assert.equal(send.disabled, true);
+  await submit();
+  answered({answer: 'Tomorrow', knowledge_version: 'v1'});
+  await pending;
+  assert.equal(env.requests.length, 1);
+  assert.equal(input.value, 'How do I book?');
+  assert.equal(send.disabled, false);
+  env.versionReply = env.reply = null;
+  await submit();
+  assert.equal(env.requests[1].message, 'How do I book?');
+  assert.equal(env.requests[1].history.at(-1).content, 'Tomorrow');
+});
+
+test('failed checks, timeouts and rate limits do not overwrite a new draft', async () => {
+  for (const failure of ['check', 'timeout', 'rate limit']) {
+    const env = await widget();
+    env.failCheck = failure === 'check';
+    env.chatResponse = () => {
+      if (failure === 'timeout') throw Object.assign(new Error(), {name: 'AbortError'});
+      return {ok: false, status: 429, headers: {get: () => '10'}, json: async () => ({detail: 'Wait'})};
+    };
+    const pending = env.submit();
+    const input = env.get('vl-ai-input');
+    input.value = 'My next question';
+    input.handlers.input();
+    await pending;
+    assert.equal(input.value, 'My next question');
+    assert.equal(input.disabled, false);
+    assert.equal(env.get('vl-ai-send').disabled, failure === 'rate limit');
+    assert.match(env.get('vl-ai-messages').text(), /When is the Aurora Demo Evening/);
+  }
 });
 
 test('a knowledge update in another tab discards an in-flight old answer', async () => {

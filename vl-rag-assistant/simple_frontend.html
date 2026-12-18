@@ -866,7 +866,10 @@
       touchConversation();
       const requestGeneration = sessionGeneration;
       chatRequestInFlight = true;
-      setInputState(false);
+      updateInputState();
+      // Anything typed after submission belongs to the next question.
+      input.value = "";
+      focusInputWithoutScrolling();
 
       let userMessageElement = null;
       let typingElement = null;
@@ -886,7 +889,6 @@
         requestSessionId = sessionId;
         requestKnowledgeVersion = conversationState.knowledgeVersion;
         userMessageElement = addMessage("user", userMessage);
-        input.value = "";
         typingElement = addTypingIndicator();
 
         const response = await fetch(API_URL, {
@@ -919,8 +921,10 @@
         if (!response.ok) {
           if (response.status === 429) {
             rateLimitRetrySeconds = getRetryAfterSeconds(response, data);
-            userMessageElement.remove();
-            input.value = userMessage;
+            if (!input.value) {
+              userMessageElement.remove();
+              input.value = userMessage;
+            }
 
             replaceTypingIndicator(typingElement, function () {
               addMessage("bot", getErrorMessage(data), false);
@@ -959,6 +963,10 @@
           if (typingElement) typingElement.remove();
           return;
         }
+        if (!userMessageElement) {
+          if (input.value) addMessage("user", userMessage);
+          else input.value = userMessage;
+        }
         const showError = function () {
           if (error.name === "AbortError") {
             addMessage(
@@ -990,7 +998,6 @@
           if (rateLimitRetrySeconds > 0) {
             startRateLimitCooldown(rateLimitRetrySeconds);
           } else {
-            setInputState(true);
             focusInputWithoutScrolling();
           }
         }
@@ -1345,9 +1352,9 @@
       return message;
     }
 
-    function setInputState(enabled) {
-      input.disabled = !enabled || sessionPaused;
-      sendButton.disabled = !enabled || sessionPaused || rateLimitTimerId !== null;
+    function updateInputState() {
+      input.disabled = sessionPaused;
+      sendButton.disabled = chatRequestInFlight || sessionPaused || rateLimitTimerId !== null;
     }
 
     function getRetryAfterSeconds(response, data) {
@@ -1393,7 +1400,7 @@
           window.clearInterval(rateLimitTimerId);
           rateLimitTimerId = null;
           sendButton.textContent = "Send";
-          setInputState(!chatRequestInFlight);
+          updateInputState();
           focusInputWithoutScrolling();
           return;
         }
@@ -1692,7 +1699,7 @@
         conversationState.transcript.length > 0 &&
         Date.now() - conversationState.lastActivityAt >= SESSION_PAUSE_TIMEOUT_MS;
       sessionChoice.hidden = !sessionPaused;
-      setInputState(!chatRequestInFlight);
+      updateInputState();
       renderContactSection();
     }
 
