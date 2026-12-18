@@ -19,7 +19,33 @@ from app.services.documentdb_analytics import DocumentDBAnalytics
 from app.services import chat_analytics as analytics, follow_up_service, rag_service
 
 
-class ChatAnalyticsTests(unittest.TestCase):
+class MultiTopicChecks:
+    def test_overlapping_topics_share_one_question_per_treatment_and_turn(self):
+        visitor = uuid4()
+        yesterday = self.today - timedelta(days=1)
+        sofwave = analytics.Treatment("sofwave", "Sofwave™")
+        analytics.record_turn(visitor, yesterday, ((self.bbl, "sessions"),))
+        analytics.record_turn(visitor, self.today, (
+            (self.bbl, "sessions"), (self.bbl, "suitability"), (self.bbl, "sessions"),
+            (sofwave, "pricing"), (sofwave, "booking"),
+        ))
+        analytics.record_turn(visitor, self.today, ((self.bbl, "suitability"), (self.bbl, "sessions")))
+        analytics.record_turn(uuid4(), self.today, ((self.bbl, "suitability"),))
+        self.assertEqual(analytics.report(yesterday, self.today), [
+            {"treatment_key": "bbl", "treatment_name": "BBL™", "questions": 4, "conversations": 2},
+            {"treatment_key": "sofwave", "treatment_name": "Sofwave™", "questions": 1, "conversations": 1},
+        ])
+        self.assertEqual(analytics.report(yesterday, self.today, "bbl"), [
+            {"question": "How many BBL™ sessions are usually needed?", "questions": 3, "conversations": 1},
+            {"question": "Who is BBL™ suitable for?", "questions": 3, "conversations": 2},
+        ])
+        self.assertEqual(analytics.report(yesterday, self.today, "sofwave"), [
+            {"question": "How do I book a consultation for Sofwave™?", "questions": 1, "conversations": 1},
+            {"question": "How much does Sofwave™ cost?", "questions": 1, "conversations": 1},
+        ])
+
+
+class ChatAnalyticsTests(MultiTopicChecks, unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -167,16 +193,17 @@ class ChatAnalyticsTests(unittest.TestCase):
         )
         completion.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
             content=json.dumps({
-                "answer": "Here is pricing information.", "next_question": None, "booking_route": "none", "booking_invitation": None,
+                "answer": "Here is information about BBL.", "next_question": None, "booking_route": "none", "booking_invitation": None,
                 "treatment_topics": [
-                    {"treatment_number": 1, "topic": "pricing"},
-                    {"treatment_number": 1, "topic": "overview"},
+                    {"treatment_number": 1, "topic": "sessions"},
+                    {"treatment_number": 1, "topic": "suitability"},
+                    {"treatment_number": 1, "topic": "sessions"},
                     {"treatment_number": 800, "topic": "pricing"},
                 ],
             }),
         ))])
         analytics_id, session_id = str(uuid4()), "normal-chat-" + str(uuid4())
-        original_message = "BBL价格是多少？ My email is sample-visitor@example.com"
+        original_message = "How many BBL sessions do I need for redness and sagging skin? My email is sample-visitor@example.com"
         with (
             patch.object(analytics, "treatment_catalog", return_value=(self.bbl,)),
             patch("app.main.current_knowledge_version", side_effect=["old", "new", "new"]),
@@ -189,7 +216,10 @@ class ChatAnalyticsTests(unittest.TestCase):
         self.assertNotIn("analytics_topics", response.json())
         self.assertEqual(completion.call_count, 2)
         self.assertEqual(analytics.report(self.today, self.today)[0]["questions"], 1)
-        self.assertEqual(analytics.report(self.today, self.today, "bbl")[0]["question"], "How much does BBL™ cost?")
+        self.assertEqual(analytics.report(self.today, self.today, "bbl"), [
+            {"question": "How many BBL™ sessions are usually needed?", "questions": 1, "conversations": 1},
+            {"question": "Who is BBL™ suitable for?", "questions": 1, "conversations": 1},
+        ])
         database_bytes = self.path.read_bytes()
         for private in (original_message, "sample-visitor@example.com", analytics_id, session_id):
             self.assertNotIn(private.encode(), database_bytes)
@@ -208,7 +238,7 @@ class ChatAnalyticsTests(unittest.TestCase):
 
 
 @unittest.skipUnless(os.getenv("TEST_DOCUMENTDB_PORT"), "Requires a disposable DocumentDB Local container")
-class DocumentDBTests(unittest.TestCase):
+class DocumentDBTests(MultiTopicChecks, unittest.TestCase):
     def setUp(self):
         # Trust the disposable loopback server's self-signed localhost cert only
         # in this test. Keep driver TLS and hostname verification enabled.
@@ -227,6 +257,7 @@ class DocumentDBTests(unittest.TestCase):
         self.addCleanup(self.drop_test_database)
         self.bbl = analytics.Treatment("bbl", "BBL™")
         self.end = analytics.today()
+        self.today = self.end
 
     def drop_test_database(self):
         db = self.store.collection().database

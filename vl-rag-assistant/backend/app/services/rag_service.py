@@ -70,7 +70,7 @@ class PublicGeneratedAnswer(GeneratedAnswer):
 
 class AnalyticsGeneratedAnswer(PublicGeneratedAnswer):
     treatment_topics: list[chat_analytics.TreatmentSelection] = Field(
-        description="Catalog treatments asked about in the current turn, including clear references to the latest discussed treatment, and each treatment's primary question topic.",
+        description="One entry per distinct treatment and topic pair requested in the current turn. A treatment may appear with multiple topics.",
     )
 
 
@@ -604,9 +604,14 @@ When the visitor asks about timing or recovery and the sources do not give an in
             "In addition to the reply, return treatment_topics for the CURRENT visitor turn. "
             "Use the preceding conversation to resolve references, including across languages, and "
             "select only treatment numbers from the catalog below. Match treatment aliases and "
-            "translations to their canonical entry. Count each treatment at most once per turn "
-            "and assign one primary topic per treatment. Use comparison for each treatment in a "
-            "comparison. Count questions and requests for information about a treatment, including "
+            "translations to their canonical entry. Include every distinct intent for each treatment. "
+            "Repeat the treatment number with a different topic for each intent, at most once per pair. "
+            "For example, if BBL is catalog treatment 2, 'How many BBL sessions would I need for "
+            "redness and sagging skin?' asks about session count and fit for specific concerns. "
+            "Return [{\"treatment_number\":2,\"topic\":\"sessions\"},{\"treatment_number\":2,\"topic\":\"suitability\"}]. "
+            "A general 'How many sessions?' needs only sessions. Include comparison for each treatment "
+            "being compared. Only include topics the visitor asks about, even if the reply covers more. "
+            "Count questions and requests for information about a treatment, including "
             "booking and price requests. A short question like 'How much is it?', '那多久能恢复？' or "
             "'Ça coûte combien ?' is a new question. When the prior exchange makes its treatment "
             "clear, use that treatment even though the visitor omitted its name or changed languages. "

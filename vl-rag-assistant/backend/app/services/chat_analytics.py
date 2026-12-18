@@ -108,12 +108,12 @@ def treatment_catalog(retrieved_chunks) -> tuple[Treatment, ...]:
 def resolve_selections(
     selections: list[TreatmentSelection], catalog: tuple[Treatment, ...],
 ) -> tuple[tuple[Treatment, TreatmentTopic], ...]:
-    """Count each selected treatment once per visitor turn."""
+    """Keep each valid treatment/topic pair once per visitor turn."""
     topics = {}
     for selection in selections:
         if 1 <= selection.treatment_number <= len(catalog):
             treatment = catalog[selection.treatment_number - 1]
-            topics.setdefault(treatment.key, (treatment, selection.topic))
+            topics.setdefault((treatment.key, selection.topic), (treatment, selection.topic))
     return tuple(topics.values())
 
 
@@ -178,7 +178,15 @@ def record_turn(analytics_id: UUID, day: date, topics: tuple[tuple[Treatment, Tr
     if not first_retained_day(end) <= day <= end:
         return
     conversation_key = hashlib.sha256(analytics_id.bytes).hexdigest()
-    rows = [(day.isoformat(), treatment.key, treatment.name, topic, conversation_key) for treatment, topic in topics]
+    # One atomic increment per treatment. Fixed topic codes contain no commas,
+    # so a sorted set keeps legacy single-topic keys and ignores model ordering.
+    grouped: dict[Treatment, set[TreatmentTopic]] = {}
+    for treatment, topic in topics:
+        grouped.setdefault(treatment, set()).add(topic)
+    rows = [
+        (day.isoformat(), treatment.key, treatment.name, ",".join(sorted(codes)), conversation_key)
+        for treatment, codes in grouped.items()
+    ]
     try:
         if document_store is not None:
             expires = datetime.combine(day + timedelta(days=RETENTION_DAYS), datetime.min.time(), VANCOUVER)
@@ -206,10 +214,11 @@ def sqlite_report(start: str, end: str, treatment_key: str | None) -> list[dict]
                 GROUP BY treatment_key ORDER BY questions DESC, conversations DESC, treatment_name COLLATE NOCASE
             """, (start, end))]
         return [dict(row) for row in connection.execute("""
-            SELECT topic, MAX(treatment_name) AS treatment_name, SUM(question_count) AS questions,
+            SELECT codes.value AS topic, MAX(treatment_name) AS treatment_name, SUM(question_count) AS questions,
                    COUNT(DISTINCT conversation_key) AS conversations
-            FROM treatment_questions WHERE day BETWEEN ? AND ? AND treatment_key = ?
-            GROUP BY topic ORDER BY questions DESC, topic
+            FROM treatment_questions AS q, json_each('["' || replace(q.topic, ',', '","') || '"]') AS codes
+            WHERE day BETWEEN ? AND ? AND treatment_key = ?
+            GROUP BY codes.value ORDER BY questions DESC, codes.value
         """, (start, end, treatment_key))]
 
 

@@ -65,7 +65,7 @@ class DocumentDBAnalytics:
     def record(self, rows, expires_at: datetime):
         collection = self.collection()
         for day, treatment_key, name, topic, conversation in rows:
-            # The slug and fixed topic never contain a colon. The built-in unique
+            # The slug and topic set never contain a colon. The built-in unique
             # _id makes concurrent increments target the same daily counter.
             key = {"_id": f"{day}:{treatment_key}:{topic}:{conversation}"}
             update = {
@@ -85,14 +85,21 @@ class DocumentDBAnalytics:
     def report(self, start: str, end: str, treatment_key: str | None) -> list[dict]:
         match = {"day": {"$gte": start, "$lte": end}}
         field = "treatment_key"
+        topic_stages = []
         if treatment_key is not None:
             match["treatment_key"] = treatment_key
             field = "topic"
+            # Only the detail report expands a question into its individual topics.
+            topic_stages = [
+                {"$addFields": {"topic": {"$split": ["$topic", ","]}}},
+                {"$unwind": "$topic"},
+            ]
 
         # Deduplicate conversations across the whole range before counting.
         # No arrays of identifiers need to be materialized or returned.
         rows = list(self.collection().aggregate([
             {"$match": match},
+            *topic_stages,
             {"$group": {
                 "_id": {"bucket": "$" + field, "conversation": "$conversation_key"},
                 "treatment_name": {"$max": "$treatment_name"},

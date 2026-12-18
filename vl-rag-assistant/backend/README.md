@@ -111,11 +111,14 @@ The staff report covers 7 days, 30 days, or a custom range within the last
 
 A successful public chat request with a UUIDv4 `analytics_id` counts once
 per recognized treatment in the message. The model classifies questions
-against published treatment pages and fixed topics. Comparisons can count
-for multiple treatments. The report counts distinct conversations per
-treatment across the selected range. Employee chats are excluded.
+against published treatment pages and fixed topics. Each distinct topic
+counts once per treatment per message. For example, a visitor asking how
+many BBL sessions they need for specific skin concerns adds one BBL question
+and one count each for sessions and suitability. Comparisons can count for
+multiple treatments. The report counts distinct conversations per treatment
+and per topic across the selected range. Employee chats are excluded.
 
-Daily records contain a treatment key and name, topic code, count, and a
+Daily records contain a treatment key and name, sorted comma-separated topic codes, count, and a
 hash of the independent analytics ID. The analytics store excludes chat text
 and contact details. Cleanup runs at startup and at Vancouver midnight.
 
@@ -131,7 +134,7 @@ verification and `retryWrites=false`. The cluster firewall must allow the
 Container App's outbound addresses. The account needs read, write, delete,
 collection creation, and index creation permissions.
 
-Atomic counters group messages by day, treatment, topic, and conversation.
+Atomic counters group messages by day, treatment, topic set, and conversation.
 A TTL index on `expires_at` supplements daily cleanup. Expired documents can
 remain on disk until the TTL job runs.
 
