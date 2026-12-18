@@ -13,7 +13,7 @@ COLLECTION_NAME = os.getenv(
     "vancouver_laser_content",
 )
 
-# Replace this with the size printed from your embedded JSONL file.
+# Must match the embedding dimension in the source JSONL.
 VECTOR_SIZE = 1536
 
 

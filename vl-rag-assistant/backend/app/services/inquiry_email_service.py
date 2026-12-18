@@ -1,4 +1,4 @@
-"""SMTP handoff notifications, using the same settings as vl-booking."""
+"""Email notifications for saved website inquiries."""
 
 import asyncio
 from contextlib import closing
@@ -74,7 +74,7 @@ def build_notification(item: dict, settings: EmailSettings) -> EmailMessage:
     if settings.cc:
         message["Cc"] = settings.cc
     if item["email"]:
-        # Reply directly to the visitor, as in vl-booking. Keep user data out of other headers.
+        # Keep visitor data out of other headers.
         message["Reply-To"] = item["email"]
     message["Subject"] = "New website inquiry — Vancouver Laser"
     message["Date"] = format_datetime(datetime.fromisoformat(item["created_at"]))

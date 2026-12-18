@@ -108,6 +108,8 @@ async def lifespan(_app: FastAPI):
         for worker in workers:
             with suppress(asyncio.CancelledError):
                 await worker
+        if chat_analytics.document_store is not None:
+            await asyncio.to_thread(chat_analytics.document_store.close)
 
 
 app = FastAPI(

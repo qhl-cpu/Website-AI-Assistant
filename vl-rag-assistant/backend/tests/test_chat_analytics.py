@@ -1,7 +1,9 @@
-from datetime import date, timedelta
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import ssl
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -9,9 +11,11 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from pymongo.errors import ServerSelectionTimeoutError
 
 from app import staff_auth
 from app.main import app
+from app.services.documentdb_analytics import DocumentDBAnalytics
 from app.services import chat_analytics as analytics, follow_up_service, rag_service
 
 
@@ -28,6 +32,7 @@ class ChatAnalyticsTests(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
         use(patch.object(analytics, "CHAT_ANALYTICS_DB_PATH", self.path))
+        use(patch.object(analytics, "document_store", None))
         use(patch.object(analytics, "today", return_value=self.today))
         use(patch.object(follow_up_service, "FOLLOW_UP_DB_PATH", self.path.with_name("staff.sqlite3")))
         use(patch.dict(os.environ, {"STAFF_PORTAL_PASSWORD": "analytics-test-password"}))
@@ -91,6 +96,64 @@ class ChatAnalyticsTests(unittest.TestCase):
             days = [row["day"] for row in connection.execute("SELECT day FROM treatment_questions")]
         self.assertEqual(days, [first.isoformat()])
 
+    def test_unconfigured_documentdb_never_falls_back_to_sqlite(self):
+        with patch.object(analytics, "document_store", DocumentDBAnalytics("")):
+            analytics.record_turn(uuid4(), self.today, ((self.bbl, "overview"),))
+            self.login()
+            self.assertEqual(self.get_report().status_code, 503)
+        self.assertFalse(self.path.exists())
+
+    def test_documentdb_reconnects_after_failed_initialization(self):
+        store = DocumentDBAnalytics("mongodb://localhost")
+        self.addCleanup(store.close)
+        with (
+            patch("app.services.documentdb_analytics.monotonic") as clock,
+            patch("app.services.documentdb_analytics.MongoClient") as client,
+        ):
+            clock.return_value = 1
+            client.side_effect = ServerSelectionTimeoutError("unavailable")
+            for _ in range(3):
+                with self.assertRaises(analytics.STORAGE_ERRORS):
+                    store.collection()
+            self.assertEqual(client.call_count, 1)
+            client.side_effect = None
+            clock.return_value = 7
+            store.collection()
+            store.collection()
+            self.assertEqual(client.call_count, 2)
+            kwargs = client.call_args.kwargs
+            self.assertTrue(kwargs["tls"])
+            self.assertFalse(kwargs["tlsAllowInvalidCertificates"])
+            self.assertFalse(kwargs["tlsAllowInvalidHostnames"])
+            self.assertFalse(kwargs["retryWrites"])
+
+    @patch("app.main.require_knowledge_indexes")
+    @patch("app.main.get_qdrant_client")
+    def test_database_outage_does_not_disable_chat_or_expose_credentials(self, _client, _indexes):
+        store = DocumentDBAnalytics("mongodb://example.invalid")
+        failure = ServerSelectionTimeoutError("private connection details")
+        reply = {
+            "answer": "A test answer", "sources": [], "inline_links": [],
+            "request_contact": False, "show_booking": False,
+            "analytics_topics": ((self.bbl, "pricing"),),
+        }
+        self.login()
+        with (
+            patch.object(analytics, "document_store", store),
+            patch.object(store, "_connect", side_effect=failure),
+            patch("app.main.IS_PRODUCTION", True),
+            patch("app.main.answer_question", return_value=reply),
+            self.assertLogs("app", level="WARNING") as logs,
+        ):
+            self.assertEqual(self.http.get("/ready").status_code, 200)
+            chat = self.http.post("/chat", json={"message": "BBL price?", "analytics_id": str(uuid4())})
+            self.assertEqual(chat.status_code, 200)
+            self.assertEqual(chat.json()["answer"], "A test answer")
+            report = self.get_report()
+            self.assertEqual(report.status_code, 503)
+            self.assertNotIn("private connection details", report.text + str(logs.output))
+        self.assertFalse(self.path.exists())
+
     @patch("app.services.rag_service.find_inline_links", return_value=[])
     @patch("app.services.rag_service.search_chunks", return_value=[])
     @patch("app.services.rag_service.classify_follow_up")
@@ -142,6 +205,80 @@ class ChatAnalyticsTests(unittest.TestCase):
             {**treatment, "url": "https://www.vancouverlaser.com/treatments/"},
         ])
         self.assertEqual(catalog, (analytics.Treatment("sofwave", "Sofwave™", ("Sofwave Ultrasound",)),))
+
+
+@unittest.skipUnless(os.getenv("TEST_DOCUMENTDB_PORT"), "Requires a disposable DocumentDB Local container")
+class DocumentDBTests(unittest.TestCase):
+    def setUp(self):
+        # Trust the disposable loopback server's self-signed localhost cert only
+        # in this test. Keep driver TLS and hostname verification enabled.
+        port = int(os.environ["TEST_DOCUMENTDB_PORT"])
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        cert = Path(directory.name) / "localhost.pem"
+        cert.write_text(ssl.get_server_certificate(("localhost", port), timeout=5))
+        self.enterContext(patch("certifi.where", return_value=str(cert)))
+        self.store = DocumentDBAnalytics(
+            f"mongodb://analytics:TestLocalOnly739@localhost:{port}/?tls=true&authMechanism=SCRAM-SHA-256",
+            "analytics_test_" + uuid4().hex,
+        )
+        self.addCleanup(self.store.close)
+        self.enterContext(patch.object(analytics, "document_store", self.store))
+        self.addCleanup(self.drop_test_database)
+        self.bbl = analytics.Treatment("bbl", "BBL™")
+        self.end = analytics.today()
+
+    def drop_test_database(self):
+        db = self.store.collection().database
+        db.client.drop_database(db.name)
+
+    def test_totals_unique_conversations_reconnect_and_privacy(self):
+        yesterday = self.end - timedelta(days=1)
+        visitor = uuid4()
+        sofwave = analytics.Treatment("sofwave", "Sofwave™")
+        analytics.record_turn(visitor, yesterday, ((self.bbl, "pricing"),))
+        analytics.record_turn(visitor, self.end, ((self.bbl, "pricing"), (sofwave, "overview")))
+        analytics.record_turn(visitor, self.end, ((self.bbl, "recovery"),))
+        analytics.record_turn(uuid4(), self.end, ((self.bbl, "pricing"),))
+        self.store.close()
+        self.assertEqual(analytics.report(yesterday, self.end), [
+            {"treatment_key": "bbl", "treatment_name": "BBL™", "questions": 4, "conversations": 2},
+            {"treatment_key": "sofwave", "treatment_name": "Sofwave™", "questions": 1, "conversations": 1},
+        ])
+        self.assertEqual(analytics.report(self.end, self.end)[0]["questions"], 3)
+        self.assertEqual(analytics.report(yesterday, self.end, "bbl"), [
+            {"question": "How much does BBL™ cost?", "questions": 3, "conversations": 2},
+            {"question": "What is recovery like after BBL™?", "questions": 1, "conversations": 1},
+        ])
+        for doc in self.store.collection().find():
+            self.assertEqual(set(doc), {
+                "_id", "day", "treatment_key", "treatment_name", "topic",
+                "conversation_key", "question_count", "expires_at",
+            })
+            self.assertNotIn(str(visitor), str(doc))
+            self.assertNotIn(visitor.hex, str(doc))
+
+    def test_concurrent_counter_and_vancouver_retention(self):
+        visitor = uuid4()
+        first = analytics.first_retained_day(self.end)
+        expired = first - timedelta(days=1)
+        analytics.record_turn(visitor, expired, ((self.bbl, "overview"),))
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            futures = [pool.submit(analytics.record_turn, visitor, first, ((self.bbl, "overview"),))
+                       for _ in range(20)]
+            for future in futures:
+                future.result()
+        collection = self.store.collection()
+        self.assertEqual(collection.count_documents({}), 1)
+        row = collection.find_one()
+        self.assertEqual(row["question_count"], 20)
+        expected = datetime.combine(self.end + timedelta(days=1), datetime.min.time(), analytics.VANCOUVER)
+        self.assertEqual(row["expires_at"].replace(tzinfo=timezone.utc), expected)
+        self.assertEqual(collection.index_information()["expires_at_1"]["expireAfterSeconds"], 0)
+        collection.insert_one({"day": expired.isoformat()})
+        analytics.purge_existing_database(self.end)
+        self.assertEqual(collection.count_documents({}), 1)
+        self.assertEqual(collection.find_one()["day"], first.isoformat())
 
 
 if __name__ == "__main__":

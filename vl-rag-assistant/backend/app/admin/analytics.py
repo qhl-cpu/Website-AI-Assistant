@@ -2,7 +2,6 @@
 
 from datetime import date
 import logging
-import sqlite3
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -37,7 +36,7 @@ def analytics_report(
         raise HTTPException(422, "Choose a valid date range within the last 365 days.")
     try:
         rows = chat_analytics.report(start, end, treatment)
-    except (OSError, sqlite3.Error):
+    except chat_analytics.STORAGE_ERRORS:
         logger.warning("Chat analytics report unavailable")
         raise HTTPException(503, "Chat analytics could not be loaded. Try again shortly.") from None
     return JSONResponse({"rows": rows}, headers=NO_STORE)
